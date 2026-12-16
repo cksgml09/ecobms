@@ -217,8 +217,8 @@ class MainActivity : Activity() {
         logoSlot = LogoSlot(this).apply { setOnClickListener { pickLogo() } }
         c0.addView(title("잔량"))
         val ringRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        ringRow.addView(ring, LinearLayout.LayoutParams(dp(176), dp(190)))
-        ringRow.addView(logoSlot, LinearLayout.LayoutParams(0, dp(130), 1f).apply { leftMargin = dp(10) })
+        ringRow.addView(ring, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        ringRow.addView(logoSlot, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
         c0.addView(ringRow)
         tRemain = value(19f); tLeft = value(19f); tTotal = value(19f)
         val trio = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }

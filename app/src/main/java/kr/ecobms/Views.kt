@@ -43,6 +43,7 @@ class LogoSlot(c: Context) : View(c) {
     private var bolt = false
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val tx = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    override fun onMeasure(w: Int, h: Int) { val x = MeasureSpec.getSize(w); setMeasuredDimension(x, x) }
     fun set(b: Bitmap?, bolt: Boolean) { bmp = b; this.bolt = bolt; invalidate() }
     override fun onDraw(cv: Canvas) {
         val d = resources.displayMetrics.density
@@ -85,25 +86,28 @@ class SocRing(c: Context) : View(c) {
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED; textAlign = Paint.Align.CENTER }
+    override fun onMeasure(w: Int, h: Int) { val x = MeasureSpec.getSize(w); setMeasuredDimension(x, x) }
     fun set(soc: Int, color: Int, sub: String, mode: Int) { this.soc = soc; this.color = color; this.sub = sub; this.mode = mode; invalidate() }
     override fun onDraw(cv: Canvas) {
         val d = resources.displayMetrics.density
         val w = width.toFloat(); val h = height.toFloat()
-        val stroke = 13 * d
+        val stroke = 11 * d
         track.strokeWidth = stroke; arc.strokeWidth = stroke
-        val size = minOf(w, h) - stroke
+        val size = minOf(w, h) - stroke * 1.6f
         val r = RectF((w - size) / 2, (h - size) / 2, (w + size) / 2, (h + size) / 2)
         cv.drawArc(r, 135f, 270f, false, track)
         if (soc >= 0) { arc.color = color; cv.drawArc(r, 135f, 270f * soc.coerceIn(0, 100) / 100f, false, arc) }
-        tp.textSize = size * 0.25f
+        val pct = if (soc >= 0) "$soc%" else "--%"
+        tp.textSize = size * 0.26f
+        val tw = tp.measureText(pct)
+        if (tw > size * 0.60f) tp.textSize = tp.textSize * size * 0.60f / tw
         val cx = w / 2; val cy = h / 2
-        val base = cy - size * 0.02f
-        cv.drawText(if (soc >= 0) "$soc%" else "--%", cx, base, tp)
-        sp.textSize = 16 * d; sp.typeface = Typeface.DEFAULT_BOLD
-        cv.drawText(sub, cx, base + 28 * d, sp)
-        // 아이콘: 상태 글씨 아래. 충전 중이면 번개, 아니면 마이너스
-        val ih = size * 0.16f
-        val top = base + 42 * d
+        val base = cy - size * 0.03f
+        cv.drawText(pct, cx, base, tp)
+        sp.textSize = 13 * d; sp.typeface = Typeface.DEFAULT_BOLD
+        cv.drawText(sub, cx, base + 22 * d, sp)
+        val ih = size * 0.15f
+        val top = base + 32 * d
         if (mode == 1) {
             icon.color = C_OK
             val iw = ih * 0.7f; val x0 = cx - iw / 2
