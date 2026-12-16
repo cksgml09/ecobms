@@ -10,83 +10,16 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.*
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-val C_BG = Color.parseColor("#0B1220")
-val C_CARD = Color.parseColor("#131D33")
-val C_OK = Color.parseColor("#2DD4BF")
-val C_WARN = Color.parseColor("#F59E0B")
-val C_BAD = Color.parseColor("#EF4444")
-val C_TEXT = Color.parseColor("#E5E7EB")
-val C_MUTED = Color.parseColor("#94A3B8")
-val C_TRACK = Color.parseColor("#1F2A44")
-
-/** 동그란 충전량 표시 */
-class SocRing(c: Context) : View(c) {
-    private var soc = -1
-    private var color = C_OK
-    private var sub = ""
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = C_TRACK }
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-    private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED; textAlign = Paint.Align.CENTER }
-    fun set(soc: Int, color: Int, sub: String) { this.soc = soc; this.color = color; this.sub = sub; invalidate() }
-    override fun onDraw(cv: Canvas) {
-        val d = resources.displayMetrics.density
-        val w = width.toFloat(); val h = height.toFloat()
-        val stroke = 16 * d
-        track.strokeWidth = stroke; arc.strokeWidth = stroke
-        val size = minOf(w, h) - stroke
-        val r = RectF((w - size) / 2, (h - size) / 2, (w + size) / 2, (h + size) / 2)
-        cv.drawArc(r, 135f, 270f, false, track)
-        if (soc >= 0) { arc.color = color; cv.drawArc(r, 135f, 270f * soc.coerceIn(0, 100) / 100f, false, arc) }
-        tp.textSize = 54 * d
-        cv.drawText(if (soc >= 0) "$soc%" else "--%", w / 2, h / 2 + 8 * d, tp)
-        sp.textSize = 15 * d
-        cv.drawText(sub, w / 2, h / 2 + 40 * d, sp)
-    }
-}
-
-/** 셀 전압 막대 그래프 */
-class CellsView(c: Context) : View(c) {
-    private var cells: List<Double> = emptyList()
-    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED }
-    private val valp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.RIGHT; typeface = Typeface.MONOSPACE }
-    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun set(v: List<Double>) { val re = v.size != cells.size; cells = v; if (re) requestLayout(); invalidate() }
-    override fun onMeasure(w: Int, h: Int) {
-        val d = resources.displayMetrics.density
-        setMeasuredDimension(MeasureSpec.getSize(w), (maxOf(cells.size, 1) * 34 * d).toInt())
-    }
-    override fun onDraw(cv: Canvas) {
-        if (cells.isEmpty()) return
-        val d = resources.displayMetrics.density
-        val mx = cells.max(); val mn = cells.min(); val delta = mx - mn
-        lab.textSize = 14 * d; valp.textSize = 15 * d
-        val left = 26 * d; val right = width - 76 * d
-        cells.forEachIndexed { i, v ->
-            val y = i * 34 * d + 17 * d
-            cv.drawText("${i + 1}", 0f, y + 5 * d, lab)
-            bar.color = C_TRACK
-            cv.drawRoundRect(RectF(left, y - 6 * d, right, y + 6 * d), 6 * d, 6 * d, bar)
-            val f = ((v - 2.8) / (3.65 - 2.8)).coerceIn(0.02, 1.0).toFloat()
-            bar.color = when {
-                v >= 3.65 || v < 2.9 -> C_BAD
-                delta >= 0.1 && v == mn -> C_WARN
-                else -> C_OK
-            }
-            cv.drawRoundRect(RectF(left, y - 6 * d, left + (right - left) * f, y + 6 * d), 6 * d, 6 * d, bar)
-            cv.drawText("%.3f V".format(v), width.toFloat(), y + 5 * d, valp)
-        }
-    }
-}
+import kotlin.math.abs
 
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
@@ -102,11 +35,16 @@ class MainActivity : Activity() {
     private var info: Info? = null
     private var cells: List<Double> = emptyList()
 
-    // 화면 부품
+    private lateinit var stats: Stats
+    private lateinit var pageA: ScrollView
+    private lateinit var pageB: ScrollView
+    private lateinit var tab1: TextView
+    private lateinit var tab2: TextView
     private lateinit var connText: TextView
-    private lateinit var scanBtn: Button
     private lateinit var alert: TextView
     private lateinit var ring: SocRing
+    private lateinit var tRemain: TextView
+    private lateinit var tEta: TextView
     private lateinit var tVolt: TextView
     private lateinit var tAmp: TextView
     private lateinit var tWatt: TextView
@@ -118,8 +56,15 @@ class MainActivity : Activity() {
     private lateinit var tInfo: TextView
     private lateinit var tLog: TextView
     private lateinit var tRaw: TextView
+    private lateinit var chartV: LineChartView
+    private lateinit var chartA: LineChartView
+    private lateinit var tIn: TextView
+    private lateinit var tOut: TextView
+    private lateinit var tIdle: TextView
+    private lateinit var tNet: TextView
+    private lateinit var days: DayBarsView
+    private lateinit var gd: GestureDetector
 
-    // 기록
     private val events = ArrayList<String>()
     private var prevChg: Boolean? = null
     private var prevDis: Boolean? = null
@@ -127,21 +72,24 @@ class MainActivity : Activity() {
     private var peakV = 0.0
     private val HIGH_V = 14.0
     private val fmt = SimpleDateFormat("MM/dd HH:mm:ss", Locale.KOREA)
+    private var page = 0
 
     private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
+    private fun bg(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { setColor(C_CARD); cornerRadius = dp(18).toFloat() }
+        background = bg(C_CARD, 20)
         setPadding(dp(16), dp(14), dp(16), dp(14))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
     }
-    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(C_MUTED); textSize = 13f }
+    private fun title(t: String) = TextView(this).apply { text = t; setTextColor(C_ACCENT); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(6)) }
+    private fun label(t: String) = TextView(this).apply { text = t; setTextColor(C_MUTED); textSize = 12f }
     private fun value(sz: Float = 22f) = TextView(this).apply { setTextColor(C_TEXT); textSize = sz; typeface = Typeface.DEFAULT_BOLD; text = "--" }
-    private fun tile(title: String, v: TextView): LinearLayout = LinearLayout(this).apply {
+    private fun tile(t: String, v: TextView): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { setColor(C_CARD); cornerRadius = dp(18).toFloat() }
+        background = bg(C_CARD, 20)
         setPadding(dp(16), dp(12), dp(16), dp(12))
-        addView(label(title)); addView(v)
+        addView(label(t)); addView(v)
     }
     private fun row(a: View, b: View): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -149,75 +97,155 @@ class MainActivity : Activity() {
         addView(a, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
         addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
     }
+    private fun scroll(content: LinearLayout) = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(content.apply { setPadding(dp(16), dp(8), dp(16), dp(24)) })
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        stats = Stats(this)
         loadEvents()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(44), dp(16), dp(24)) }
+        gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x; val dy = e2.y - e1.y
+                if (abs(dx) > dp(80) && abs(dx) > abs(dy) * 1.5f) showPage(if (dx < 0) 1 else 0)
+                return false
+            }
+        })
 
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        connText = TextView(this).apply { setTextColor(C_WARN); textSize = 15f; text = "● 연결 안 됨" }
-        scanBtn = Button(this).apply {
-            text = "연결"; setTextColor(Color.BLACK); isAllCaps = false
-            background = GradientDrawable().apply { setColor(C_OK); cornerRadius = dp(20).toFloat() }
-            setOnClickListener { startScan() }
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C_BG); setPadding(0, dp(40), 0, 0) }
+
+        // 머리글: 제목 + 오른쪽 로고 자리
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
+        val ttl = TextView(this).apply { text = "배터리 모니터"; setTextColor(C_TEXT); textSize = 22f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(ttl, LinearLayout.LayoutParams(0, -2, 1f))
+        val logoId = resources.getIdentifier("logo", "drawable", packageName)
+        if (logoId != 0) top.addView(ImageView(this).apply { setImageResource(logoId); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        outer.addView(top)
+
+        // 연결 줄
+        val conn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
+        connText = TextView(this).apply { setTextColor(C_WARN); textSize = 14f; text = "● 연결 안 됨" }
+        val scanBtn = Button(this).apply {
+            text = "연결"; setTextColor(Color.WHITE); isAllCaps = false; textSize = 14f
+            background = bg(C_ACCENT, 20); setOnClickListener { startScan() }
         }
-        head.addView(connText, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(scanBtn, LinearLayout.LayoutParams(dp(90), dp(42)))
-        root.addView(head)
+        conn.addView(connText, LinearLayout.LayoutParams(0, -2, 1f))
+        conn.addView(scanBtn, LinearLayout.LayoutParams(dp(84), dp(40)))
+        outer.addView(conn)
+
+        // 탭
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        tab1 = TextView(this).apply { text = "실시간"; gravity = Gravity.CENTER; textSize = 15f; setOnClickListener { showPage(0) } }
+        tab2 = TextView(this).apply { text = "그래프·사용량"; gravity = Gravity.CENTER; textSize = 15f; setOnClickListener { showPage(1) } }
+        tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
+        tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+        outer.addView(tabs)
 
         alert = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; visibility = View.GONE
-            background = GradientDrawable().apply { setColor(C_BAD); cornerRadius = dp(14).toFloat() }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER; visibility = View.GONE
+            background = bg(C_BAD, 14); setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(6) }
         }
-        root.addView(alert)
+        outer.addView(alert)
 
+        // ---- 1쪽: 실시간 ----
+        val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val c0 = card()
+        val rr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         ring = SocRing(this)
-        root.addView(ring, LinearLayout.LayoutParams(-1, dp(250)))
+        rr.addView(ring, LinearLayout.LayoutParams(dp(150), dp(150)))
+        val rcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+        tRemain = value(20f); tEta = value(15f)
+        rcol.addView(label("남은 용량")); rcol.addView(tRemain)
+        rcol.addView(label("예상 시간").apply { setPadding(0, dp(10), 0, 0) }); rcol.addView(tEta)
+        rr.addView(rcol, LinearLayout.LayoutParams(0, -2, 1f))
+        c0.addView(title("잔량")); c0.addView(rr)
+        a.addView(c0)
 
         tVolt = value(); tAmp = value(); tWatt = value(); tPeak = value()
-        root.addView(row(tile("전압", tVolt), tile("전류", tAmp)))
-        root.addView(row(tile("출력", tWatt), tile("최고 전압 (이번 연결)", tPeak)))
+        a.addView(row(tile("전압", tVolt), tile("전류", tAmp)))
+        a.addView(row(tile("출력", tWatt), tile("최고 전압", tPeak)))
 
-        val c1 = card()
-        c1.addView(label("온도 / 충방전 스위치"))
-        tTemp = value(18f); tMos = value(16f)
-        c1.addView(tTemp); c1.addView(tMos)
-        root.addView(c1)
-
-        val c2 = card()
-        cellTitle = label("셀 전압")
+        val cc = card()
+        cellTitle = title("셀 전압")
         cellView = CellsView(this)
-        c2.addView(cellTitle); c2.addView(cellView)
-        root.addView(c2)
+        cc.addView(cellTitle); cc.addView(cellView)
+        a.addView(cc)
 
-        val c3 = card()
-        c3.addView(label("배터리 정보"))
-        tInfo = TextView(this).apply { setTextColor(C_TEXT); textSize = 15f }
-        c3.addView(tInfo)
-        root.addView(c3)
+        val ct = card()
+        ct.addView(title("온도 · 스위치"))
+        tTemp = value(18f); tMos = value(15f)
+        ct.addView(tTemp); ct.addView(tMos)
+        a.addView(ct)
 
-        val c4 = card()
-        c4.addView(label("기록 (충전이 끊기거나 전압이 14.0V 넘을 때)"))
-        tLog = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f; typeface = Typeface.MONOSPACE }
-        c4.addView(tLog)
-        val clear = Button(this).apply { text = "기록 지우기"; isAllCaps = false; setOnClickListener { events.clear(); saveEvents(); renderLog() } }
-        c4.addView(clear)
-        root.addView(c4)
+        val cl = card()
+        cl.addView(title("기록 (충전 차단 · 14.0V 초과)"))
+        tLog = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f; typeface = Typeface.MONOSPACE }
+        cl.addView(tLog)
+        cl.addView(Button(this).apply { text = "기록 지우기"; isAllCaps = false; setTextColor(C_TEXT); background = bg(C_TILE, 14); setOnClickListener { events.clear(); saveEvents(); renderLog() } })
+        a.addView(cl)
 
-        tRaw = TextView(this).apply { setTextColor(C_MUTED); textSize = 11f; typeface = Typeface.MONOSPACE; setPadding(0, dp(12), 0, 0) }
-        root.addView(tRaw)
+        val ci = card()
+        ci.addView(title("배터리 정보"))
+        tInfo = TextView(this).apply { setTextColor(C_TEXT); textSize = 14f }
+        ci.addView(tInfo)
+        tRaw = TextView(this).apply { setTextColor(C_MUTED); textSize = 10f; typeface = Typeface.MONOSPACE; setPadding(0, dp(8), 0, 0) }
+        ci.addView(tRaw)
+        a.addView(ci)
+        pageA = scroll(a)
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(C_BG); isFillViewport = true; addView(root) })
+        // ---- 2쪽: 그래프 ----
+        val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tIn = value(); tOut = value(); tIdle = value(); tNet = value()
+        g.addView(row(tile("오늘 충전량", tIn), tile("오늘 사용량", tOut)))
+        g.addView(row(tile("대기 전류 (평균)", tIdle), tile("오늘 순증감", tNet)))
+        val g1 = card()
+        g1.addView(title("전압 (최근 1시간)"))
+        chartV = LineChartView(this, C_ACCENT)
+        g1.addView(chartV, LinearLayout.LayoutParams(-1, dp(120)))
+        g.addView(g1)
+        val g2 = card()
+        g2.addView(title("전류 (최근 1시간, +충전 / -방전)"))
+        chartA = LineChartView(this, C_OK)
+        g2.addView(chartA, LinearLayout.LayoutParams(-1, dp(120)))
+        g.addView(g2)
+        val g3 = card()
+        g3.addView(title("최근 7일  (초록=충전, 빨강=사용)"))
+        days = DayBarsView(this)
+        g3.addView(days)
+        g.addView(g3)
+        g.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 대기 전류는 방전 1.5A 미만일 때의 평균이에요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
+        pageB = scroll(g)
+
+        val frame = FrameLayout(this)
+        frame.addView(pageA, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(pageB, FrameLayout.LayoutParams(-1, -1))
+        outer.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(outer)
+        showPage(0)
         renderLog()
+        renderStats()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean { gd.onTouchEvent(ev); return super.dispatchTouchEvent(ev) }
+
+    private fun showPage(p: Int) {
+        page = p
+        pageA.visibility = if (p == 0) View.VISIBLE else View.GONE
+        pageB.visibility = if (p == 1) View.VISIBLE else View.GONE
+        for ((i, t) in listOf(tab1, tab2).withIndex()) {
+            val on = i == p
+            t.setTextColor(if (on) Color.WHITE else C_MUTED)
+            t.background = bg(if (on) C_ACCENT else C_CARD, 20)
+        }
     }
 
     private fun setConn(t: String, c: Int) { connText.text = "● $t"; connText.setTextColor(c) }
 
-    // ---- 기록 ----
     private fun prefs() = getSharedPreferences("log", MODE_PRIVATE)
     private fun loadEvents() { events.clear(); prefs().getString("e", "")!!.split("\n").filter { it.isNotBlank() }.let { events.addAll(it) } }
     private fun saveEvents() { prefs().edit().putString("e", events.takeLast(40).joinToString("\n")).apply() }
@@ -325,15 +353,26 @@ class MainActivity : Activity() {
         wasHigh = high
     }
 
+    private fun renderStats() {
+        chartV.set(stats.volts, "V"); chartA.set(stats.amps, "A")
+        tIn.text = "+%.2f Ah".format(stats.todayIn)
+        tOut.text = "-%.2f Ah".format(stats.todayOut)
+        tNet.text = "%+.2f Ah".format(stats.todayIn - stats.todayOut)
+        tIdle.text = if (stats.idleMa >= 0) "%.0f mA".format(stats.idleMa) else "측정 중"
+        days.set(stats.week())
+    }
+
     private fun render() {
         val s = st
         if (s != null) {
             watch(s)
+            stats.feed(s.voltageV, s.currentA)
             val state = when { s.currentA > 0.05 -> "충전 중"; s.currentA < -0.05 -> "방전 중"; else -> "대기" }
             ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state)
             tVolt.text = "%.2f V".format(s.voltageV)
             tVolt.setTextColor(if (s.voltageV >= HIGH_V) C_BAD else C_TEXT)
             tAmp.text = "%+.2f A".format(s.currentA)
+            tAmp.setTextColor(if (s.currentA > 0.05) C_OK else if (s.currentA < -0.05) C_BAD else C_TEXT)
             tWatt.text = "%+.0f W".format(s.powerW)
             tPeak.text = "%.2f V".format(peakV)
             tPeak.setTextColor(if (peakV >= HIGH_V) C_WARN else C_TEXT)
@@ -341,13 +380,24 @@ class MainActivity : Activity() {
             tMos.text = "충전 ${if (s.chargeMos) "ON" else "OFF"}    방전 ${if (s.dischargeMos) "ON" else "OFF"}"
             tMos.setTextColor(if (s.chargeMos && s.dischargeMos) C_OK else C_BAD)
             val warn = when {
-                s.chargeMos.not() -> "충전이 차단됐어요"
+                !s.chargeMos -> "충전이 차단됐어요"
                 s.voltageV >= HIGH_V -> "전압이 %.1fV를 넘었어요".format(HIGH_V)
                 else -> null
             }
             alert.visibility = if (warn != null) View.VISIBLE else View.GONE
             if (warn != null) alert.text = warn
             tRaw.text = "원본 " + s.raw.joinToString(" ") { b -> "%02X".format(b) }
+            info?.let {
+                val remain = it.capacityAh * s.soc / 100.0
+                tRemain.text = "%.1f Ah".format(remain)
+                val a = s.currentA
+                tEta.text = when {
+                    a < -0.05 -> "방전 약 %.1f시간".format(remain / -a)
+                    a > 0.05 -> "완충까지 약 %.1f시간".format(maxOf(0.0, it.capacityAh - remain) / a)
+                    else -> "대기 중"
+                }
+            }
+            if (page == 1) renderStats()
         }
         if (cells.isNotEmpty()) {
             cellTitle.text = "셀 전압 (편차 %.3f V)".format(cells.max() - cells.min())
