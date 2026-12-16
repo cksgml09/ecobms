@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var tAmp: TextView
     private lateinit var tWatt: TextView
     private lateinit var tPeak: TextView
+    private lateinit var tPeakY: TextView
+    private lateinit var tPeaks: TextView
     private lateinit var tTemp: TextView
     private lateinit var tMos: TextView
     private lateinit var cellView: CellsView
@@ -155,32 +157,36 @@ class MainActivity : Activity() {
         // ---- 1쪽: 실시간 ----
         val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val c0 = card()
-        val rr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         ring = SocRing(this)
-        rr.addView(ring, LinearLayout.LayoutParams(dp(150), dp(150)))
-        val rcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
         tRemain = value(20f); tEta = value(15f)
-        rcol.addView(label("남은 용량")); rcol.addView(tRemain)
-        rcol.addView(label("예상 시간").apply { setPadding(0, dp(10), 0, 0) }); rcol.addView(tEta)
-        rr.addView(rcol, LinearLayout.LayoutParams(0, -2, 1f))
-        c0.addView(title("잔량")); c0.addView(rr)
+        c0.addView(title("잔량"))
+        c0.addView(ring, LinearLayout.LayoutParams(-1, dp(250)))
+        val rr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+        val rc1 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        rc1.addView(label("남은 용량")); rc1.addView(tRemain)
+        val rc2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        rc2.addView(label("예상 시간")); rc2.addView(tEta)
+        rr.addView(rc1, LinearLayout.LayoutParams(0, -2, 1f)); rr.addView(rc2, LinearLayout.LayoutParams(0, -2, 1f))
+        c0.addView(rr)
         a.addView(c0)
 
         tVolt = value(); tAmp = value(); tWatt = value(); tPeak = value()
         a.addView(row(tile("전압", tVolt), tile("전류", tAmp)))
-        a.addView(row(tile("출력", tWatt), tile("최고 전압", tPeak)))
+        tPeakY = TextView(this).apply { setTextColor(C_MUTED); textSize = 13f; text = "어제 --" }
+        val peakTile = tile("오늘 최고 전압", tPeak).apply { addView(tPeakY) }
+        a.addView(row(tile("출력", tWatt), peakTile))
 
-        val cc = card()
+        val cc = card().apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1.5f).apply { topMargin = 0; rightMargin = dp(6) } }
         cellTitle = title("셀 전압")
         cellView = CellsView(this)
         cc.addView(cellTitle); cc.addView(cellView)
-        a.addView(cc)
-
-        val ct = card()
+        val ct = card().apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = 0; leftMargin = dp(6) } }
         ct.addView(title("온도 · 스위치"))
-        tTemp = value(18f); tMos = value(15f)
+        tTemp = value(15f); tMos = value(14f)
         ct.addView(tTemp); ct.addView(tMos)
-        a.addView(ct)
+        val side = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }
+        side.addView(cc); side.addView(ct)
+        a.addView(side)
 
         val cl = card()
         cl.addView(title("기록 (충전 차단 · 14.0V 초과)"))
@@ -218,6 +224,11 @@ class MainActivity : Activity() {
         days = DayBarsView(this)
         g3.addView(days)
         g.addView(g3)
+        val g4 = card()
+        g4.addView(title("일별 최고 전압"))
+        tPeaks = TextView(this).apply { setTextColor(C_TEXT); textSize = 14f; typeface = Typeface.MONOSPACE }
+        g4.addView(tPeaks)
+        g.addView(g4)
         g.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 대기 전류는 방전 1.5A 미만일 때의 평균이에요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
         pageB = scroll(g)
 
@@ -360,6 +371,7 @@ class MainActivity : Activity() {
         tNet.text = "%+.2f Ah".format(stats.todayIn - stats.todayOut)
         tIdle.text = if (stats.idleMa >= 0) "%.0f mA".format(stats.idleMa) else "측정 중"
         days.set(stats.week())
+        tPeaks.text = stats.peakDays().joinToString("\n") { "%-4s %s".format(it.first, if (it.second > 0) "%.2f V".format(it.second) else "--") }
     }
 
     private fun render() {
@@ -368,16 +380,18 @@ class MainActivity : Activity() {
             watch(s)
             stats.feed(s.voltageV, s.currentA)
             val state = when { s.currentA > 0.05 -> "충전 중"; s.currentA < -0.05 -> "방전 중"; else -> "대기" }
-            ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state)
+            ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state, if (s.currentA > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
             tVolt.text = "%.2f V".format(s.voltageV)
             tVolt.setTextColor(if (s.voltageV >= HIGH_V) C_BAD else C_TEXT)
             tAmp.text = "%+.2f A".format(s.currentA)
             tAmp.setTextColor(if (s.currentA > 0.05) C_OK else if (s.currentA < -0.05) C_BAD else C_TEXT)
             tWatt.text = "%+.0f W".format(s.powerW)
-            tPeak.text = "%.2f V".format(peakV)
-            tPeak.setTextColor(if (peakV >= HIGH_V) C_WARN else C_TEXT)
-            tTemp.text = s.temps.joinToString("   ") { "${it}℃" }
-            tMos.text = "충전 ${if (s.chargeMos) "ON" else "OFF"}    방전 ${if (s.dischargeMos) "ON" else "OFF"}"
+            tPeak.text = "%.2f V".format(stats.peakToday)
+            tPeak.setTextColor(if (stats.peakToday >= HIGH_V) C_WARN else C_TEXT)
+            val y = stats.peakDays()[1].second
+            tPeakY.text = if (y > 0) "어제 %.2f V".format(y) else "어제 기록 없음"
+            tTemp.text = s.temps.mapIndexed { i, t -> "T${i + 1}  ${t}℃" }.joinToString("\n")
+            tMos.text = "\n충전 ${if (s.chargeMos) "ON" else "OFF"}\n방전 ${if (s.dischargeMos) "ON" else "OFF"}"
             tMos.setTextColor(if (s.chargeMos && s.dischargeMos) C_OK else C_BAD)
             val warn = when {
                 !s.chargeMos -> "충전이 차단됐어요"

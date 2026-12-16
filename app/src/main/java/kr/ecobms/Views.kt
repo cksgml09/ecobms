@@ -20,11 +20,13 @@ class SocRing(c: Context) : View(c) {
     private var soc = -1
     private var color = C_OK
     private var sub = ""
+    private var mode = 0
+    private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = C_TRACK }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED; textAlign = Paint.Align.CENTER }
-    fun set(soc: Int, color: Int, sub: String) { this.soc = soc; this.color = color; this.sub = sub; invalidate() }
+    fun set(soc: Int, color: Int, sub: String, mode: Int) { this.soc = soc; this.color = color; this.sub = sub; this.mode = mode; invalidate() }
     override fun onDraw(cv: Canvas) {
         val d = resources.displayMetrics.density
         val w = width.toFloat(); val h = height.toFloat()
@@ -34,10 +36,26 @@ class SocRing(c: Context) : View(c) {
         val r = RectF((w - size) / 2, (h - size) / 2, (w + size) / 2, (h + size) / 2)
         cv.drawArc(r, 135f, 270f, false, track)
         if (soc >= 0) { arc.color = color; cv.drawArc(r, 135f, 270f * soc.coerceIn(0, 100) / 100f, false, arc) }
-        tp.textSize = size * 0.30f
-        cv.drawText(if (soc >= 0) "$soc%" else "--%", w / 2, h / 2 + size * 0.07f, tp)
-        sp.textSize = 13 * d
-        cv.drawText(sub, w / 2, h / 2 + size * 0.07f + 24 * d, sp)
+        tp.textSize = size * 0.27f
+        val cx = w / 2; val cy = h / 2
+        cv.drawText(if (soc >= 0) "$soc%" else "--%", cx, cy + size * 0.12f, tp)
+        sp.textSize = 14 * d
+        cv.drawText(sub, cx, cy + size * 0.12f + 26 * d, sp)
+        // 아이콘: 충전 중이면 번개, 아니면 마이너스
+        val ih = size * 0.20f
+        val top = cy - size * 0.30f
+        if (mode == 1) {
+            icon.color = C_OK
+            val iw = ih * 0.7f; val x0 = cx - iw / 2
+            val p = Path()
+            p.moveTo(x0 + iw * 0.60f, top); p.lineTo(x0, top + ih * 0.58f); p.lineTo(x0 + iw * 0.42f, top + ih * 0.58f)
+            p.lineTo(x0 + iw * 0.30f, top + ih); p.lineTo(x0 + iw, top + ih * 0.38f); p.lineTo(x0 + iw * 0.58f, top + ih * 0.38f); p.close()
+            cv.drawPath(p, icon)
+        } else {
+            icon.color = if (mode == 2) C_BAD else C_MUTED
+            val iw = ih * 0.9f; val th = ih * 0.22f
+            cv.drawRoundRect(RectF(cx - iw / 2, top + ih / 2 - th / 2, cx + iw / 2, top + ih / 2 + th / 2), th / 2, th / 2, icon)
+        }
     }
 }
 
@@ -56,8 +74,8 @@ class CellsView(c: Context) : View(c) {
         if (cells.isEmpty()) return
         val d = resources.displayMetrics.density
         val mx = cells.max(); val mn = cells.min(); val delta = mx - mn
-        lab.textSize = 13 * d; valp.textSize = 14 * d
-        val left = 24 * d; val right = width - 74 * d
+        lab.textSize = 13 * d; valp.textSize = 12 * d
+        val left = 18 * d; val right = width - 62 * d
         cells.forEachIndexed { i, v ->
             val y = i * 32 * d + 16 * d
             cv.drawText("${i + 1}", 0f, y + 5 * d, lab)
