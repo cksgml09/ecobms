@@ -36,14 +36,15 @@ class SocRing(c: Context) : View(c) {
         val r = RectF((w - size) / 2, (h - size) / 2, (w + size) / 2, (h + size) / 2)
         cv.drawArc(r, 135f, 270f, false, track)
         if (soc >= 0) { arc.color = color; cv.drawArc(r, 135f, 270f * soc.coerceIn(0, 100) / 100f, false, arc) }
-        tp.textSize = size * 0.27f
+        tp.textSize = size * 0.25f
         val cx = w / 2; val cy = h / 2
-        cv.drawText(if (soc >= 0) "$soc%" else "--%", cx, cy + size * 0.12f, tp)
-        sp.textSize = 14 * d
-        cv.drawText(sub, cx, cy + size * 0.12f + 26 * d, sp)
-        // 아이콘: 충전 중이면 번개, 아니면 마이너스
-        val ih = size * 0.20f
-        val top = cy - size * 0.30f
+        val base = cy - size * 0.02f
+        cv.drawText(if (soc >= 0) "$soc%" else "--%", cx, base, tp)
+        sp.textSize = 16 * d; sp.typeface = Typeface.DEFAULT_BOLD
+        cv.drawText(sub, cx, base + 28 * d, sp)
+        // 아이콘: 상태 글씨 아래. 충전 중이면 번개, 아니면 마이너스
+        val ih = size * 0.16f
+        val top = base + 42 * d
         if (mode == 1) {
             icon.color = C_OK
             val iw = ih * 0.7f; val x0 = cx - iw / 2
@@ -63,7 +64,7 @@ class SocRing(c: Context) : View(c) {
 class CellsView(c: Context) : View(c) {
     private var cells: List<Double> = emptyList()
     private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED }
-    private val valp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.RIGHT; typeface = Typeface.MONOSPACE }
+    private val valp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.RIGHT; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     fun set(v: List<Double>) { val re = v.size != cells.size; cells = v; if (re) requestLayout(); invalidate() }
     override fun onMeasure(w: Int, h: Int) {
@@ -149,6 +150,28 @@ class DayBarsView(c: Context) : View(c) {
             bar.color = C_BAD
             cv.drawRoundRect(RectF(left, y + 19 * d, left + (right - left) * dy.outAh / mx + 2 * d, y + 27 * d), 4 * d, 4 * d, bar)
             cv.drawText("+%.1f / -%.1f Ah".format(dy.inAh, dy.outAh), width.toFloat(), y + 22 * d, num)
+        }
+    }
+}
+
+/** 온도 줄 (셀 전압 줄과 같은 간격) */
+class TempView(c: Context) : View(c) {
+    private var t: List<Int> = emptyList()
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED }
+    private val valp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT; typeface = Typeface.DEFAULT_BOLD }
+    fun set(v: List<Int>) { val re = v.size != t.size; t = v; if (re) requestLayout(); invalidate() }
+    override fun onMeasure(w: Int, h: Int) {
+        val d = resources.displayMetrics.density
+        setMeasuredDimension(MeasureSpec.getSize(w), (maxOf(t.size, 1) * 32 * d).toInt())
+    }
+    override fun onDraw(cv: Canvas) {
+        val d = resources.displayMetrics.density
+        lab.textSize = 13 * d; valp.textSize = 15 * d
+        t.forEachIndexed { i, v ->
+            val y = i * 32 * d + 16 * d
+            cv.drawText("T${i + 1}", 0f, y + 5 * d, lab)
+            valp.color = when { v >= 50 -> C_BAD; v >= 45 -> C_WARN; v <= 0 -> C_ACCENT; else -> C_TEXT }
+            cv.drawText("${v}℃", width.toFloat(), y + 5 * d, valp)
         }
     }
 }

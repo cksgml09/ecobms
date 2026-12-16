@@ -10,6 +10,9 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.*
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -50,6 +53,21 @@ class MainActivity : Activity() {
     private lateinit var tWatt: TextView
     private lateinit var tPeak: TextView
     private lateinit var tPeakY: TextView
+    private lateinit var tLeft: TextView
+    private lateinit var tTotal: TextView
+    private lateinit var tEnergy: TextView
+    private lateinit var capA: TextView
+    private lateinit var capW: TextView
+    private lateinit var sBal: TextView
+    private lateinit var sTemp: TextView
+    private lateinit var sVolt: TextView
+    private lateinit var sMos: TextView
+    private lateinit var tempView: TempView
+    private lateinit var tDelta: TextView
+    private lateinit var iCycle: TextView
+    private lateinit var iDate: TextView
+    private lateinit var iVolt: TextView
+    private lateinit var iSeq: TextView
     private lateinit var tPeaks: TextView
     private lateinit var tTemp: TextView
     private lateinit var tMos: TextView
@@ -98,6 +116,30 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         addView(a, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
         addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+    }
+    private fun cap(t: String) = TextView(this).apply { text = t; setTextColor(C_MUTED); textSize = 11f; setPadding(0, dp(2), 0, 0) }
+    private fun kv(k: String, v: TextView): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        addView(TextView(context).apply { text = k; setTextColor(C_MUTED); textSize = 14f }, LinearLayout.LayoutParams(0, -2, 1f))
+        v.textSize = 14f
+        addView(v)
+    }
+    private fun rowTitle(t: String) = title(t).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(30)); gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 0) }
+    private fun bullet(v: TextView, level: Int, text: String) {
+        val c = when (level) { 0 -> C_OK; 1 -> C_WARN; else -> C_BAD }
+        val sp = SpannableString("● $text")
+        sp.setSpan(ForegroundColorSpan(c), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        v.text = sp
+    }
+    private fun ageText(d: String): String {
+        val p = d.split(".")
+        if (p.size < 3) return d
+        val y = p[0].toIntOrNull() ?: return d
+        val m = p[1].toIntOrNull() ?: return d
+        val c = java.util.Calendar.getInstance()
+        val months = (c.get(java.util.Calendar.YEAR) - y) * 12 + (c.get(java.util.Calendar.MONTH) + 1 - m)
+        return if (months < 0) d else "$d (약 ${months / 12}년 ${months % 12}개월)"
     }
     private fun scroll(content: LinearLayout) = ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
@@ -158,32 +200,49 @@ class MainActivity : Activity() {
         val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val c0 = card()
         ring = SocRing(this)
-        tRemain = value(20f); tEta = value(15f)
         c0.addView(title("잔량"))
-        c0.addView(ring, LinearLayout.LayoutParams(-1, dp(250)))
-        val rr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
-        val rc1 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        rc1.addView(label("남은 용량")); rc1.addView(tRemain)
-        val rc2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        rc2.addView(label("예상 시간")); rc2.addView(tEta)
-        rr.addView(rc1, LinearLayout.LayoutParams(0, -2, 1f)); rr.addView(rc2, LinearLayout.LayoutParams(0, -2, 1f))
-        c0.addView(rr)
+        c0.addView(ring, LinearLayout.LayoutParams(-1, dp(260)))
+        tRemain = value(19f); tLeft = value(19f); tTotal = value(19f)
+        val trio = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
+        for ((t, v) in listOf("현재 충전량" to tRemain, "충전 가능" to tLeft, "전체 용량" to tTotal)) {
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            v.gravity = Gravity.CENTER
+            col.addView(label(t).apply { gravity = Gravity.CENTER }); col.addView(v)
+            trio.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        c0.addView(trio)
+        tEnergy = value(14f); tEta = value(14f)
+        c0.addView(kv("저장된 에너지", tEnergy)); c0.addView(kv("예상 시간", tEta))
         a.addView(c0)
 
-        tVolt = value(); tAmp = value(); tWatt = value(); tPeak = value()
-        a.addView(row(tile("전압", tVolt), tile("전류", tAmp)))
-        tPeakY = TextView(this).apply { setTextColor(C_MUTED); textSize = 13f; text = "어제 --" }
-        val peakTile = tile("오늘 최고 전압", tPeak).apply { addView(tPeakY) }
-        a.addView(row(tile("출력", tWatt), peakTile))
+        tVolt = value(24f); tAmp = value(24f); tWatt = value(24f); tPeak = value(24f)
+        capA = cap("+는 충전, −는 사용"); capW = cap("지금 오가는 전력 (전압 × 전류)")
+        tPeakY = cap("어제 --")
+        a.addView(row(tile("전압", tVolt).apply { addView(cap("배터리 전체 전압. 13.3V 이상이면 가득 찬 상태")) }, tile("전류", tAmp).apply { addView(capA) }))
+        a.addView(row(tile("출력", tWatt).apply { addView(capW) }, tile("오늘 최고 전압", tPeak).apply { addView(tPeakY) }))
 
-        val cc = card().apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1.5f).apply { topMargin = 0; rightMargin = dp(6) } }
-        cellTitle = title("셀 전압")
+        val cs = card()
+        cs.addView(title("상태 한눈에"))
+        sBal = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f }
+        sTemp = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f }
+        sVolt = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f }
+        sMos = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f }
+        for ((x, y) in listOf(sBal to sTemp, sVolt to sMos)) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(3), 0, dp(3)) }
+            r.addView(x, LinearLayout.LayoutParams(0, -2, 1f)); r.addView(y, LinearLayout.LayoutParams(0, -2, 1f))
+            cs.addView(r)
+        }
+        a.addView(cs)
+
+        val cc = card().apply { setPadding(dp(14), dp(14), dp(14), dp(14)); layoutParams = LinearLayout.LayoutParams(0, -2, 1.45f).apply { topMargin = 0; rightMargin = dp(6) } }
+        cellTitle = rowTitle("셀 전압")
         cellView = CellsView(this)
-        cc.addView(cellTitle); cc.addView(cellView)
-        val ct = card().apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = 0; leftMargin = dp(6) } }
-        ct.addView(title("온도 · 스위치"))
-        tTemp = value(15f); tMos = value(14f)
-        ct.addView(tTemp); ct.addView(tMos)
+        tDelta = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL }
+        cc.addView(cellTitle); cc.addView(cellView); cc.addView(tDelta, LinearLayout.LayoutParams(-1, dp(46)))
+        val ct = card().apply { setPadding(dp(14), dp(14), dp(14), dp(14)); layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = 0; leftMargin = dp(6) } }
+        tempView = TempView(this)
+        tMos = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL }
+        ct.addView(rowTitle("온도 · 스위치")); ct.addView(tempView); ct.addView(tMos, LinearLayout.LayoutParams(-1, dp(46)))
         val side = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }
         side.addView(cc); side.addView(ct)
         a.addView(side)
@@ -197,18 +256,19 @@ class MainActivity : Activity() {
 
         val ci = card()
         ci.addView(title("배터리 정보"))
-        tInfo = TextView(this).apply { setTextColor(C_TEXT); textSize = 14f }
-        ci.addView(tInfo)
-        tRaw = TextView(this).apply { setTextColor(C_MUTED); textSize = 10f; typeface = Typeface.MONOSPACE; setPadding(0, dp(8), 0, 0) }
+        iCycle = value(14f); iDate = value(14f); iVolt = value(14f); iSeq = value(14f)
+        ci.addView(kv("사이클 (완충·방전 횟수)", iCycle)); ci.addView(kv("제조일", iDate))
+        ci.addView(kv("기준 전압", iVolt)); ci.addView(kv("일련번호", iSeq))
+        tRaw = TextView(this).apply { setTextColor(C_MUTED); textSize = 10f; typeface = Typeface.MONOSPACE; setPadding(0, dp(10), 0, 0) }
         ci.addView(tRaw)
         a.addView(ci)
         pageA = scroll(a)
 
         // ---- 2쪽: 그래프 ----
         val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tIn = value(); tOut = value(); tIdle = value(); tNet = value()
-        g.addView(row(tile("오늘 충전량", tIn), tile("오늘 사용량", tOut)))
-        g.addView(row(tile("대기 전류 (평균)", tIdle), tile("오늘 순증감", tNet)))
+        tIn = value().apply { setTextColor(C_OK) }; tOut = value().apply { setTextColor(C_BAD) }; tIdle = value(); tNet = value()
+        g.addView(row(tile("오늘 충전량", tIn).apply { addView(cap("오늘 배터리로 들어온 전기")) }, tile("오늘 사용량", tOut).apply { addView(cap("오늘 배터리에서 나간 전기")) }))
+        g.addView(row(tile("대기 전류 (평균)", tIdle).apply { addView(cap("시동 끈 차가 조금씩 빼 쓰는 전류. 낮을수록 좋아요")) }, tile("오늘 순증감", tNet).apply { addView(cap("충전량 − 사용량. +면 오늘 배터리가 늘었어요")) }))
         val g1 = card()
         g1.addView(title("전압 (최근 1시간)"))
         chartV = LineChartView(this, C_ACCENT)
@@ -379,45 +439,80 @@ class MainActivity : Activity() {
         if (s != null) {
             watch(s)
             stats.feed(s.voltageV, s.currentA)
-            val state = when { s.currentA > 0.05 -> "충전 중"; s.currentA < -0.05 -> "방전 중"; else -> "대기" }
-            ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state, if (s.currentA > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
+            val a = s.currentA
+            val state = when { a > 0.05 -> "충전 중"; a < -0.05 -> "사용 중"; else -> "대기" }
+            ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state, if (a > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
             tVolt.text = "%.2f V".format(s.voltageV)
             tVolt.setTextColor(if (s.voltageV >= HIGH_V) C_BAD else C_TEXT)
-            tAmp.text = "%+.2f A".format(s.currentA)
-            tAmp.setTextColor(if (s.currentA > 0.05) C_OK else if (s.currentA < -0.05) C_BAD else C_TEXT)
+            tAmp.text = "%+.2f A".format(a)
+            tAmp.setTextColor(if (a > 0.05) C_OK else if (a < -0.05) C_BAD else C_TEXT)
+            capA.text = if (a > 0.05) "충전 받는 중 (+는 충전, −는 사용)" else if (a < -0.05) "사용(방전) 중 (+는 충전, −는 사용)" else "충전도 사용도 거의 없음"
+            capA.setTextColor(if (a > 0.05) C_OK else if (a < -0.05) C_BAD else C_MUTED)
             tWatt.text = "%+.0f W".format(s.powerW)
+            tWatt.setTextColor(if (a > 0.05) C_OK else if (a < -0.05) C_BAD else C_TEXT)
+            capW.text = if (a > 0.05) "배터리로 들어오는 전력 (전압 × 전류)" else if (a < -0.05) "배터리에서 나가는 전력 (전압 × 전류)" else "지금 오가는 전력 (전압 × 전류)"
             tPeak.text = "%.2f V".format(stats.peakToday)
             tPeak.setTextColor(if (stats.peakToday >= HIGH_V) C_WARN else C_TEXT)
             val y = stats.peakDays()[1].second
             tPeakY.text = if (y > 0) "어제 %.2f V".format(y) else "어제 기록 없음"
-            tTemp.text = s.temps.mapIndexed { i, t -> "T${i + 1}  ${t}℃" }.joinToString("\n")
-            tMos.text = "\n충전 ${if (s.chargeMos) "ON" else "OFF"}\n방전 ${if (s.dischargeMos) "ON" else "OFF"}"
+
+            tempView.set(s.temps)
+            tMos.text = "충전 ${if (s.chargeMos) "ON" else "OFF"}\n방전 ${if (s.dischargeMos) "ON" else "OFF"}"
             tMos.setTextColor(if (s.chargeMos && s.dischargeMos) C_OK else C_BAD)
+
+            val tmax = s.temps.maxOrNull() ?: 0; val tmin = s.temps.minOrNull() ?: 0
+            when {
+                tmax >= 50 -> bullet(sTemp, 2, "온도 높음 ${tmax}℃")
+                tmax >= 45 -> bullet(sTemp, 1, "온도 주의 ${tmax}℃")
+                tmin <= 2 -> bullet(sTemp, 1, "온도 낮음, 충전 주의")
+                else -> bullet(sTemp, 0, "온도 정상")
+            }
+            when {
+                s.voltageV >= HIGH_V -> bullet(sVolt, 1, "전압 높음 %.1fV".format(s.voltageV))
+                s.voltageV < 12.0 -> bullet(sVolt, 2, "전압 낮음")
+                s.voltageV < 12.5 -> bullet(sVolt, 1, "전압 낮은 편")
+                else -> bullet(sVolt, 0, "전압 정상")
+            }
+            when {
+                !s.chargeMos -> bullet(sMos, 2, "충전 차단됨")
+                !s.dischargeMos -> bullet(sMos, 2, "방전 차단됨")
+                else -> bullet(sMos, 0, "충전·방전 정상")
+            }
+            alert.visibility = View.GONE
             val warn = when {
                 !s.chargeMos -> "충전이 차단됐어요"
                 s.voltageV >= HIGH_V -> "전압이 %.1fV를 넘었어요".format(HIGH_V)
                 else -> null
             }
-            alert.visibility = if (warn != null) View.VISIBLE else View.GONE
-            if (warn != null) alert.text = warn
+            if (warn != null) { alert.text = warn; alert.visibility = View.VISIBLE }
             tRaw.text = "원본 " + s.raw.joinToString(" ") { b -> "%02X".format(b) }
+
             info?.let {
                 val remain = it.capacityAh * s.soc / 100.0
                 tRemain.text = "%.1f Ah".format(remain)
-                val a = s.currentA
+                tLeft.text = "%.1f Ah".format(maxOf(0.0, it.capacityAh - remain))
+                tTotal.text = "%.1f Ah".format(it.capacityAh)
+                tEnergy.text = "약 %,.0f Wh".format(remain * it.designV)
                 tEta.text = when {
-                    a < -0.05 -> "방전 약 %.1f시간".format(remain / -a)
-                    a > 0.05 -> "완충까지 약 %.1f시간".format(maxOf(0.0, it.capacityAh - remain) / a)
+                    a < -0.05 -> "사용 가능 약 %.1f시간".format(remain / -a)
+                    a > 0.05 -> if (it.capacityAh - remain < 0.5) "완충 상태" else "완충까지 약 %.1f시간".format((it.capacityAh - remain) / a)
                     else -> "대기 중"
                 }
             }
             if (page == 1) renderStats()
         }
         if (cells.isNotEmpty()) {
-            cellTitle.text = "셀 전압 (편차 %.3f V)".format(cells.max() - cells.min())
             cellView.set(cells)
+            val dl = cells.max() - cells.min()
+            val (lvl, word) = if (dl < 0.05) Pair(0, "양호") else if (dl < 0.1) Pair(1, "주의") else Pair(2, "점검 필요")
+            tDelta.text = "셀 편차\n%.3f V %s".format(dl, word)
+            tDelta.setTextColor(when (lvl) { 0 -> C_OK; 1 -> C_WARN; else -> C_BAD })
+            when (lvl) { 0 -> bullet(sBal, 0, "셀 균형 양호"); 1 -> bullet(sBal, 1, "셀 균형 주의"); else -> bullet(sBal, 2, "셀 균형 점검 필요") }
         }
-        info?.let { tInfo.text = "용량 %.1f Ah   설계전압 %.1f V\n사이클 %d   일련번호 %d\n제조일 %s".format(it.capacityAh, it.designV, it.cycles, it.sequence, it.date) }
+        info?.let {
+            iCycle.text = "${it.cycles}회"; iDate.text = ageText(it.date)
+            iVolt.text = "%.1f V".format(it.designV); iSeq.text = "${it.sequence}"
+        }
     }
 
     override fun onDestroy() { super.onDestroy(); stopScan(); gatt?.close() }
