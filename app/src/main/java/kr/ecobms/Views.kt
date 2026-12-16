@@ -4,16 +4,75 @@ import android.content.Context
 import android.graphics.*
 import android.view.View
 
-val C_BG = Color.parseColor("#0A0F1A")
-val C_CARD = Color.parseColor("#161C2B")
-val C_TILE = Color.parseColor("#1B2233")
-val C_ACCENT = Color.parseColor("#5B9DFF")
-val C_OK = Color.parseColor("#22C55E")
+class Theme(val name: String, val bg: String, val card: String, val accent: String, val onAccent: String,
+            val text: String, val muted: String, val track: String, val ok: String)
+
+val THEMES = listOf(
+    Theme("크림슨", "#F8F1F1", "#FFFFFF", "#A6193F", "#FFFFFF", "#1F1F1F", "#6B6B6B", "#E6DADA", "#1E9E55"),
+    Theme("로열 퍼플", "#F4F0E8", "#FFFDF8", "#3B2A7A", "#FFFFFF", "#1F1B2E", "#6B6780", "#E3DDCF", "#1E9E55"),
+    Theme("블랙 오렌지", "#0B0B0B", "#161616", "#FF7A00", "#000000", "#F2F2F2", "#9A9A9A", "#2B2B2B", "#22C55E"),
+    Theme("모노 블랙", "#F2F2F2", "#FFFFFF", "#1C1C1C", "#FFFFFF", "#111111", "#6B6B6B", "#E0E0E0", "#1E9E55"),
+    Theme("코발트 블루", "#EEF3FB", "#FFFFFF", "#1553A8", "#FFFFFF", "#14213D", "#5F6F8C", "#D9E3F3", "#1E9E55"),
+    Theme("레드 건", "#FFF8F6", "#FFFFFF", "#C8102E", "#FFFFFF", "#2A1A1A", "#7A6666", "#F0DEDA", "#1E9E55"),
+    Theme("블랙 골드", "#080808", "#131210", "#E0B020", "#000000", "#F5EFD8", "#A39A7A", "#2A2618", "#22C55E"),
+    Theme("딥 네이비", "#0B1630", "#10204A", "#9EC3FF", "#0B1630", "#E8EEFF", "#93A4CC", "#1E3266", "#34D399"),
+    Theme("스카이 블루", "#EAF3FB", "#FFFFFF", "#1C5D99", "#FFFFFF", "#10263D", "#5C7690", "#D3E4F3", "#1E9E55")
+)
+
+var C_BG = Color.parseColor("#0A0F1A")
+var C_CARD = Color.parseColor("#161C2B")
+var C_TILE = Color.parseColor("#2A3246")
+var C_ACCENT = Color.parseColor("#5B9DFF")
+var C_ONACC = Color.WHITE
+var C_OK = Color.parseColor("#22C55E")
 val C_WARN = Color.parseColor("#F59E0B")
-val C_BAD = Color.parseColor("#FF4D4F")
-val C_TEXT = Color.parseColor("#E8ECF4")
-val C_MUTED = Color.parseColor("#8B95A8")
-val C_TRACK = Color.parseColor("#2A3246")
+val C_BAD = Color.parseColor("#E5484D")
+var C_TEXT = Color.parseColor("#E8ECF4")
+var C_MUTED = Color.parseColor("#8B95A8")
+var C_TRACK = Color.parseColor("#2A3246")
+
+fun applyTheme(t: Theme) {
+    C_BG = Color.parseColor(t.bg); C_CARD = Color.parseColor(t.card); C_ACCENT = Color.parseColor(t.accent)
+    C_ONACC = Color.parseColor(t.onAccent); C_TEXT = Color.parseColor(t.text); C_MUTED = Color.parseColor(t.muted)
+    C_TRACK = Color.parseColor(t.track); C_TILE = C_TRACK; C_OK = Color.parseColor(t.ok)
+}
+
+/** 로고 자리: 내 이미지, 없으면 기본 번개 또는 안내 */
+class LogoSlot(c: Context) : View(c) {
+    private var bmp: Bitmap? = null
+    private var bolt = false
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val tx = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    fun set(b: Bitmap?, bolt: Boolean) { bmp = b; this.bolt = bolt; invalidate() }
+    override fun onDraw(cv: Canvas) {
+        val d = resources.displayMetrics.density
+        val w = width.toFloat(); val h = height.toFloat()
+        val b = bmp
+        if (b != null) {
+            val sc = minOf(w / b.width, h / b.height)
+            val bw = b.width * sc; val bh = b.height * sc
+            cv.drawBitmap(b, null, RectF((w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2), p)
+        } else if (bolt) {
+            p.style = Paint.Style.FILL; p.color = C_TRACK
+            val r = minOf(w, h) / 2
+            cv.drawCircle(w / 2, h / 2, r, p)
+            p.color = C_ACCENT
+            val s = r * 1.1f; val x0 = w / 2 - s / 2; val y0 = h / 2 - s / 2
+            val path = Path()
+            path.moveTo(x0 + s * 0.56f, y0 + s * 0.02f); path.lineTo(x0 + s * 0.20f, y0 + s * 0.56f); path.lineTo(x0 + s * 0.46f, y0 + s * 0.56f)
+            path.lineTo(x0 + s * 0.36f, y0 + s * 0.98f); path.lineTo(x0 + s * 0.82f, y0 + s * 0.40f); path.lineTo(x0 + s * 0.56f, y0 + s * 0.40f); path.close()
+            cv.drawPath(path, p)
+        } else {
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = C_MUTED
+            p.pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
+            cv.drawRoundRect(RectF(2 * d, 2 * d, w - 2 * d, h - 2 * d), 16 * d, 16 * d, p)
+            p.pathEffect = null; p.style = Paint.Style.FILL
+            tx.color = C_MUTED; tx.textSize = 12 * d
+            cv.drawText("내 로고", w / 2, h / 2 - 2 * d, tx)
+            cv.drawText("눌러서 선택", w / 2, h / 2 + 16 * d, tx)
+        }
+    }
+}
 
 /** 동그란 충전량 표시 */
 class SocRing(c: Context) : View(c) {
@@ -24,7 +83,7 @@ class SocRing(c: Context) : View(c) {
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = C_TRACK }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED; textAlign = Paint.Align.CENTER }
     fun set(soc: Int, color: Int, sub: String, mode: Int) { this.soc = soc; this.color = color; this.sub = sub; this.mode = mode; invalidate() }
     override fun onDraw(cv: Canvas) {
@@ -100,7 +159,7 @@ class LineChartView(c: Context, private val lineColor: Int) : View(c) {
     private var unit = ""
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; color = lineColor }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = lineColor; alpha = 40 }
-    private val grid = Paint().apply { color = Color.parseColor("#26FFFFFF"); strokeWidth = 1f }
+    private val grid = Paint().apply { color = (C_MUTED and 0x00FFFFFF) or 0x44000000; strokeWidth = 1f }
     private val tx = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED }
     fun set(d: List<Float>, unit: String) { data = ArrayList(d); this.unit = unit; invalidate() }
     override fun onDraw(cv: Canvas) {

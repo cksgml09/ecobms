@@ -5,7 +5,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.*
 import android.bluetooth.le.*
+import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -84,6 +87,8 @@ class MainActivity : Activity() {
     private lateinit var tNet: TextView
     private lateinit var days: DayBarsView
     private lateinit var gd: GestureDetector
+    private lateinit var logoSlot: LogoSlot
+    private var themeIdx = 0
 
     private val events = ArrayList<String>()
     private var prevChg: Boolean? = null
@@ -148,6 +153,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        themeIdx = getSharedPreferences("settings", MODE_PRIVATE).getInt("theme", 0).coerceIn(0, THEMES.size - 1)
+        applyTheme(THEMES[themeIdx])
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stats = Stats(this)
         loadEvents()
@@ -160,25 +167,32 @@ class MainActivity : Activity() {
             }
         })
 
+        buildUi()
+    }
+
+    private fun buildUi() {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C_BG); setPadding(0, dp(40), 0, 0) }
 
         // 머리글: 제목 + 오른쪽 로고 자리
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
         val ttl = TextView(this).apply { text = "배터리 모니터"; setTextColor(C_TEXT); textSize = 22f; typeface = Typeface.DEFAULT_BOLD }
         top.addView(ttl, LinearLayout.LayoutParams(0, -2, 1f))
-        val logoId = resources.getIdentifier("logo", "drawable", packageName)
-        if (logoId != 0) top.addView(ImageView(this).apply { setImageResource(logoId); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(56), dp(56)))
         outer.addView(top)
 
         // 연결 줄
         val conn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
         connText = TextView(this).apply { setTextColor(C_WARN); textSize = 14f; text = "● 연결 안 됨" }
         val scanBtn = Button(this).apply {
-            text = "연결"; setTextColor(Color.WHITE); isAllCaps = false; textSize = 14f
+            text = "연결"; setTextColor(C_ONACC); isAllCaps = false; textSize = 14f
             background = bg(C_ACCENT, 20); setOnClickListener { startScan() }
         }
+        val setBtn = Button(this).apply {
+            text = "설정"; setTextColor(C_TEXT); isAllCaps = false; textSize = 14f
+            background = bg(C_CARD, 20); setOnClickListener { showSettings() }
+        }
         conn.addView(connText, LinearLayout.LayoutParams(0, -2, 1f))
-        conn.addView(scanBtn, LinearLayout.LayoutParams(dp(84), dp(40)))
+        conn.addView(setBtn, LinearLayout.LayoutParams(dp(72), dp(40)).apply { rightMargin = dp(8) })
+        conn.addView(scanBtn, LinearLayout.LayoutParams(dp(72), dp(40)))
         outer.addView(conn)
 
         // 탭
@@ -200,8 +214,12 @@ class MainActivity : Activity() {
         val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val c0 = card()
         ring = SocRing(this)
+        logoSlot = LogoSlot(this).apply { setOnClickListener { pickLogo() } }
         c0.addView(title("잔량"))
-        c0.addView(ring, LinearLayout.LayoutParams(-1, dp(260)))
+        val ringRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        ringRow.addView(ring, LinearLayout.LayoutParams(dp(176), dp(190)))
+        ringRow.addView(logoSlot, LinearLayout.LayoutParams(0, dp(130), 1f).apply { leftMargin = dp(10) })
+        c0.addView(ringRow)
         tRemain = value(19f); tLeft = value(19f); tTotal = value(19f)
         val trio = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
         for ((t, v) in listOf("현재 충전량" to tRemain, "충전 가능" to tLeft, "전체 용량" to tTotal)) {
@@ -297,9 +315,82 @@ class MainActivity : Activity() {
         frame.addView(pageB, FrameLayout.LayoutParams(-1, -1))
         outer.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(outer)
-        showPage(0)
+        showPage(page)
         renderLog()
         renderStats()
+        logoSlot.set(loadLogo(), themeIdx == 2)
+        render()
+    }
+
+    private fun sp() = getSharedPreferences("settings", MODE_PRIVATE)
+
+    private fun loadLogo(): Bitmap? {
+        val uri = sp().getString("logo_$themeIdx", null) ?: return null
+        return try {
+            val u = Uri.parse(uri)
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+            var ss = 1
+            while (maxOf(o.outWidth, o.outHeight) / ss > 2048) ss *= 2
+            val o2 = BitmapFactory.Options().apply { inSampleSize = ss }
+            contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o2) }
+        } catch (e: Exception) { null }
+    }
+
+    private fun pickLogo() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(i, 77)
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 77 && res == RESULT_OK) {
+            val u = data?.data ?: return
+            try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) {}
+            sp().edit().putString("logo_$themeIdx", u.toString()).apply()
+            logoSlot.set(loadLogo(), themeIdx == 2)
+        }
+    }
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(8)); background = bg(C_BG, 24) }
+        box.addView(TextView(this).apply { text = "디자인 (9가지)"; setTextColor(C_ACCENT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(8)) })
+        var dlg: AlertDialog? = null
+        for (r in 0..2) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) } }
+            for (c in 0..2) {
+                val i = r * 3 + c
+                val t = THEMES[i]
+                val sel = i == themeIdx
+                val b = TextView(this).apply {
+                    val sp = SpannableString("●\n${t.name}")
+                    sp.setSpan(ForegroundColorSpan(Color.parseColor(t.accent)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    text = sp; gravity = Gravity.CENTER; textSize = 13f; setTextColor(Color.parseColor(t.text))
+                    background = GradientDrawable().apply { setColor(Color.parseColor(t.bg)); cornerRadius = dp(14).toFloat(); setStroke(dp(if (sel) 3 else 1), if (sel) Color.parseColor(t.accent) else Color.parseColor(t.track)) }
+                    setOnClickListener {
+                        themeIdx = i
+                        sp().edit().putInt("theme", i).apply()
+                        applyTheme(THEMES[i])
+                        dlg?.dismiss()
+                        buildUi()
+                    }
+                }
+                row.addView(b, LinearLayout.LayoutParams(0, dp(64), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+            }
+            box.addView(row)
+        }
+        box.addView(TextView(this).apply { text = "로고 (이 디자인에 적용)"; setTextColor(C_ACCENT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(18), 0, dp(6)) })
+        val lr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lr.addView(Button(this).apply { text = "이미지 고르기"; isAllCaps = false; setTextColor(C_ONACC); background = bg(C_ACCENT, 18); setOnClickListener { dlg?.dismiss(); pickLogo() } }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        lr.addView(Button(this).apply { text = "지우기"; isAllCaps = false; setTextColor(C_TEXT); background = bg(C_CARD, 18); setOnClickListener { sp().edit().remove("logo_$themeIdx").apply(); logoSlot.set(null, themeIdx == 2); dlg?.dismiss() } }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(4) })
+        box.addView(lr)
+        box.addView(TextView(this).apply { text = "갤러리에 있는 내 이미지 파일을 그대로 써요. 배경이 투명한 PNG가 가장 깔끔해요."; setTextColor(C_MUTED); textSize = 11f; setPadding(0, dp(8), 0, dp(8)) })
+        dlg = AlertDialog.Builder(this).setView(box).create()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.show()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean { gd.onTouchEvent(ev); return super.dispatchTouchEvent(ev) }
@@ -310,7 +401,7 @@ class MainActivity : Activity() {
         pageB.visibility = if (p == 1) View.VISIBLE else View.GONE
         for ((i, t) in listOf(tab1, tab2).withIndex()) {
             val on = i == p
-            t.setTextColor(if (on) Color.WHITE else C_MUTED)
+            t.setTextColor(if (on) C_ONACC else C_MUTED)
             t.background = bg(if (on) C_ACCENT else C_CARD, 20)
         }
     }
