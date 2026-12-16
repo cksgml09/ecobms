@@ -18,7 +18,16 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: Publish failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: buildlog-${{ github.run_number }}
+          name: build log ${{ github.run_number }} (failed)
+          prerelease: true
+          files: build.log
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk EcoBms.apk
       - uses: actions/upload-artifact@v4

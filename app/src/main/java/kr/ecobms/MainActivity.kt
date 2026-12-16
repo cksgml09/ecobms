@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.*
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -42,6 +43,31 @@ class MainActivity : Activity() {
     private var cells: List<Double> = emptyList()
 
     private lateinit var stats: Stats
+    private lateinit var diag: Diag
+    private lateinit var pageC: ScrollView
+    private lateinit var tab3: TextView
+    private lateinit var tState: TextView
+    private lateinit var chipRun: TextView
+    private lateinit var chipIsg: TextView
+    private lateinit var chipOff: TextView
+    private lateinit var tShock: TextView
+    private lateinit var dStartV: TextView
+    private lateinit var dStartA: TextView
+    private lateinit var dStartCap: TextView
+    private lateinit var dChg: TextView
+    private lateinit var dChgCap: TextView
+    private lateinit var dDev: TextView
+    private lateinit var dIdleAvg: TextView
+    private lateinit var dIdleMax: TextView
+    private lateinit var tStarts: TextView
+    private lateinit var tDoor: TextView
+    private lateinit var tTest: TextView
+    private lateinit var btnTest: Button
+    private lateinit var devBars: DevBarsView
+    private lateinit var lChg: TextView
+    private lateinit var lV: TextView
+    private lateinit var lDev: TextView
+    private lateinit var lIdle: TextView
     private lateinit var pageA: ScrollView
     private lateinit var pageB: ScrollView
     private lateinit var tab1: TextView
@@ -95,7 +121,7 @@ class MainActivity : Activity() {
     private var prevDis: Boolean? = null
     private var wasHigh = false
     private var peakV = 0.0
-    private val HIGH_V = 14.0
+    private val HIGH_V: Double get() = diag.limV
     private val fmt = SimpleDateFormat("MM/dd HH:mm:ss", Locale.KOREA)
     private var page = 0
 
@@ -157,12 +183,13 @@ class MainActivity : Activity() {
         applyTheme(THEMES[themeIdx])
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stats = Stats(this)
+        diag = Diag(this)
         loadEvents()
         gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x; val dy = e2.y - e1.y
-                if (abs(dx) > dp(80) && abs(dx) > abs(dy) * 1.5f) showPage(if (dx < 0) 1 else 0)
+                if (abs(dx) > dp(80) && abs(dx) > abs(dy) * 1.5f) showPage((page + (if (dx < 0) 1 else -1)).coerceIn(0, 2))
                 return false
             }
         })
@@ -197,10 +224,12 @@ class MainActivity : Activity() {
 
         // 탭
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
-        tab1 = TextView(this).apply { text = "실시간"; gravity = Gravity.CENTER; textSize = 15f; setOnClickListener { showPage(0) } }
-        tab2 = TextView(this).apply { text = "그래프·사용량"; gravity = Gravity.CENTER; textSize = 15f; setOnClickListener { showPage(1) } }
-        tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
-        tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(6) })
+        tab1 = TextView(this).apply { text = "실시간"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(0) } }
+        tab2 = TextView(this).apply { text = "그래프"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(1) } }
+        tab3 = TextView(this).apply { text = "진단"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(2) } }
+        tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        tabs.addView(tab3, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
         outer.addView(tabs)
 
         alert = TextView(this).apply {
@@ -266,7 +295,7 @@ class MainActivity : Activity() {
         a.addView(side)
 
         val cl = card()
-        cl.addView(title("기록 (충전 차단 · 14.0V 초과)"))
+        cl.addView(title("기록 (경고 · 충전 차단)"))
         tLog = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f; typeface = Typeface.MONOSPACE }
         cl.addView(tLog)
         cl.addView(Button(this).apply { text = "기록 지우기"; isAllCaps = false; setTextColor(C_TEXT); background = bg(C_TILE, 14); setOnClickListener { events.clear(); saveEvents(); renderLog() } })
@@ -286,7 +315,7 @@ class MainActivity : Activity() {
         val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tIn = value().apply { setTextColor(C_OK) }; tOut = value().apply { setTextColor(C_BAD) }; tIdle = value(); tNet = value()
         g.addView(row(tile("오늘 충전량", tIn).apply { addView(cap("오늘 배터리로 들어온 전기")) }, tile("오늘 사용량", tOut).apply { addView(cap("오늘 배터리에서 나간 전기")) }))
-        g.addView(row(tile("대기 전류 (평균)", tIdle).apply { addView(cap("시동 끈 차가 조금씩 빼 쓰는 전류. 낮을수록 좋아요")) }, tile("오늘 순증감", tNet).apply { addView(cap("충전량 − 사용량. +면 오늘 배터리가 늘었어요")) }))
+        g.addView(row(tile("대기 전류 (시동 끈 뒤)", tIdle).apply { addView(cap("시동 끄고 90초 뒤부터 잰 평균. 낮을수록 좋아요")) }, tile("오늘 순증감", tNet).apply { addView(cap("충전량 − 사용량. +면 오늘 배터리가 늘었어요")) }))
         val g1 = card()
         g1.addView(title("전압 (최근 1시간)"))
         chartV = LineChartView(this, C_ACCENT)
@@ -307,12 +336,82 @@ class MainActivity : Activity() {
         tPeaks = TextView(this).apply { setTextColor(C_TEXT); textSize = 14f; typeface = Typeface.MONOSPACE }
         g4.addView(tPeaks)
         g.addView(g4)
-        g.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 대기 전류는 방전 1.5A 미만일 때의 평균이에요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
+        g.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 대기 전류는 시동을 끈 지 90초 뒤부터 재요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
         pageB = scroll(g)
+
+        // ---- 3쪽: 진단 ----
+        val dg = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val cs1 = card()
+        cs1.addView(title("지금 차 상태"))
+        tState = value(18f)
+        cs1.addView(tState)
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
+        chipRun = chip("엔진 작동"); chipIsg = chip("ISG 정지"); chipOff = chip("시동 꺼짐")
+        chips.addView(chipRun, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
+        chips.addView(chipIsg, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        chips.addView(chipOff, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
+        cs1.addView(chips)
+        cs1.addView(cap("전압과 전류로 추정해요. 모든 기록이 이 상태를 기준으로 나뉘어요."))
+        dg.addView(cs1)
+
+        val cs2 = card()
+        cs2.addView(title("충격 기록"))
+        cs2.addView(bigBtn("방금 충격 느꼈어요", C_BAD, Color.WHITE) { onShock() })
+        cs2.addView(cap("누르면 직전 2분의 전압·전류·셀 전압을 저장해요. 운전 중에는 누르지 말고, 멈춘 뒤에 눌러도 돼요."))
+        tShock = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f; setPadding(0, dp(8), 0, 0) }
+        cs2.addView(tShock)
+        dg.addView(cs2)
+
+        dg.addView(TextView(this).apply { text = "오늘 기록"; setTextColor(C_ACCENT); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setPadding(dp(4), dp(16), 0, 0) })
+        dStartV = value(20f); dStartA = value(20f); dChg = value(20f); dDev = value(20f)
+        dStartCap = cap("시동 때 가장 낮은 셀: --"); dChgCap = cap("기준 초과 0회")
+        dg.addView(row(tile("시동 때 최저 전압", dStartV).apply { addView(dStartCap) }, tile("시동 때 최대 방전", dStartA).apply { addView(cap("ISG 재시동 포함")) }))
+        dg.addView(row(tile("충전 최대 전류", dChg).apply { addView(dChgCap) }, tile("셀 편차 (충전 후)", dDev).apply { addView(cap("충전이 끝났을 때 값")) }))
+        dIdleAvg = value(20f); dIdleMax = value(20f)
+        dg.addView(row(tile("대기 전류 평균", dIdleAvg).apply { addView(cap("시동 끄고 90초 뒤부터")) }, tile("대기 전류 최대", dIdleMax).apply { addView(cap("문 열림 순간은 제외")) }))
+
+        val cs3 = card()
+        cs3.addView(title("문 열림 · 윙스텝 기록"))
+        tDoor = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f }
+        cs3.addView(tDoor)
+        btnTest = bigBtn("문 열기 테스트 시작", C_ACCENT, C_ONACC) { toggleTest() }
+        cs3.addView(btnTest)
+        tTest = TextView(this).apply { setTextColor(C_ACCENT); textSize = 12f; setPadding(0, dp(6), 0, 0) }
+        cs3.addView(tTest)
+        cs3.addView(cap("시동을 끄고 버튼을 누른 뒤 문을 열었다 닫으세요. 시동 끈 뒤 전류가 갑자기 늘어난 순간도 자동으로 기록해요 (추정)."))
+        dg.addView(cs3)
+
+        val cs7 = card()
+        cs7.addView(title("시동 기록 (최근)"))
+        tStarts = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f }
+        cs7.addView(tStarts)
+        dg.addView(cs7)
+
+        val cs4 = card()
+        cs4.addView(title("셀 편차 추이 (충전 끝났을 때)"))
+        devBars = DevBarsView(this)
+        cs4.addView(devBars)
+        dg.addView(cs4)
+
+        val cs5 = card()
+        cs5.addView(title("경고 기준 (진동 알림)"))
+        lChg = value(14f); lV = value(14f); lDev = value(14f); lIdle = value(14f)
+        cs5.addView(kv("충전 전류", lChg)); cs5.addView(kv("전압", lV)); cs5.addView(kv("셀 편차 (충전 후)", lDev)); cs5.addView(kv("시동 끈 뒤 전류", lIdle))
+        cs5.addView(bigBtn("기준 바꾸기", C_TILE, C_TEXT) { showLimits() })
+        dg.addView(cs5)
+
+        val cs6 = card()
+        cs6.addView(title("A/S용 내보내기"))
+        cs6.addView(bigBtn("기록 요약 공유하기", C_ACCENT, C_ONACC) { shareReport() })
+        cs6.addView(cap("시동 때 최저 전압, 최대 전류, 셀 편차, 충격·문 열림 기록을 한 장의 글로 묶어요."))
+        dg.addView(cs6)
+        dg.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 약 1초 간격으로 읽어서 아주 짧은 순간은 놓칠 수 있어요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
+        pageC = scroll(dg)
 
         val frame = FrameLayout(this)
         frame.addView(pageA, FrameLayout.LayoutParams(-1, -1))
         frame.addView(pageB, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(pageC, FrameLayout.LayoutParams(-1, -1))
         outer.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(outer)
         showPage(page)
@@ -389,8 +488,8 @@ class MainActivity : Activity() {
         box.addView(lr)
         box.addView(TextView(this).apply { text = "갤러리에 있는 내 이미지 파일을 그대로 써요. 배경이 투명한 PNG가 가장 깔끔해요."; setTextColor(C_MUTED); textSize = 11f; setPadding(0, dp(8), 0, dp(8)) })
         dlg = AlertDialog.Builder(this).setView(box).create()
-        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dlg.show()
+        dlg?.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg?.show()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean { gd.onTouchEvent(ev); return super.dispatchTouchEvent(ev) }
@@ -399,11 +498,13 @@ class MainActivity : Activity() {
         page = p
         pageA.visibility = if (p == 0) View.VISIBLE else View.GONE
         pageB.visibility = if (p == 1) View.VISIBLE else View.GONE
-        for ((i, t) in listOf(tab1, tab2).withIndex()) {
+        pageC.visibility = if (p == 2) View.VISIBLE else View.GONE
+        for ((i, t) in listOf(tab1, tab2, tab3).withIndex()) {
             val on = i == p
             t.setTextColor(if (on) C_ONACC else C_MUTED)
             t.background = bg(if (on) C_ACCENT else C_CARD, 20)
         }
+        if (p == 2) renderDiag()
     }
 
     private fun setConn(t: String, c: Int) { connText.text = "● $t"; connText.setTextColor(c) }
@@ -480,7 +581,7 @@ class MainActivity : Activity() {
 
     private fun handle(f: Frame) {
         when (f.cmd) {
-            Protocol.CMD_STATUS -> if (f.data.size >= 24) st = Status(f.data)
+            Protocol.CMD_STATUS -> if (f.data.size >= 24) { val s = Status(f.data); st = s; ui.post { onStatus(s) } }
             Protocol.CMD_INFO -> if (f.data.size >= 24) info = Info(f.data)
             Protocol.CMD_CELLS_1 -> cells = parseCells(f.data)
         }
@@ -500,7 +601,7 @@ class MainActivity : Activity() {
     private fun poll() {
         if (gatt == null) return
         if (tick > 6 && lastRx == 0L) { variant = (variant + 1) % 3; tick = 0 }
-        val order = intArrayOf(Protocol.CMD_STATUS, Protocol.CMD_CELLS_1, Protocol.CMD_STATUS, Protocol.CMD_INFO)
+        val order = intArrayOf(Protocol.CMD_STATUS, Protocol.CMD_CELLS_1, Protocol.CMD_STATUS, Protocol.CMD_STATUS, Protocol.CMD_STATUS, Protocol.CMD_INFO)
         send(order[tick % order.size]); tick++
         ui.postDelayed({ poll() }, 500)
     }
@@ -520,7 +621,7 @@ class MainActivity : Activity() {
         tIn.text = "+%.2f Ah".format(stats.todayIn)
         tOut.text = "-%.2f Ah".format(stats.todayOut)
         tNet.text = "%+.2f Ah".format(stats.todayIn - stats.todayOut)
-        tIdle.text = if (stats.idleMa >= 0) "%.0f mA".format(stats.idleMa) else "측정 중"
+        tIdle.text = diag.idleAvgMa()?.let { "%.0f mA".format(it) } ?: "측정 중"
         days.set(stats.week())
         tPeaks.text = stats.peakDays().joinToString("\n") { "%-4s %s".format(it.first, if (it.second > 0) "%.2f V".format(it.second) else "--") }
     }
@@ -585,8 +686,8 @@ class MainActivity : Activity() {
                 tTotal.text = "%.1f Ah".format(it.capacityAh)
                 tEnergy.text = "약 %,.0f Wh".format(remain * it.designV)
                 tEta.text = when {
-                    a < -0.05 -> "사용 가능 약 %.1f시간".format(remain / -a)
-                    a > 0.05 -> if (it.capacityAh - remain < 0.5) "완충 상태" else "완충까지 약 %.1f시간".format((it.capacityAh - remain) / a)
+                    a < -1.0 -> "사용 가능 약 %.1f시간".format(remain / -a)
+                    a > 1.0 -> if (it.capacityAh - remain < 0.5) "완충 상태" else "완충까지 약 %.1f시간".format((it.capacityAh - remain) / a)
                     else -> "대기 중"
                 }
             }
@@ -604,6 +705,111 @@ class MainActivity : Activity() {
             iCycle.text = "${it.cycles}회"; iDate.text = ageText(it.date)
             iVolt.text = "%.1f V".format(it.designV); iSeq.text = "${it.sequence}"
         }
+    }
+
+    private fun chip(t: String) = TextView(this).apply { text = t; gravity = Gravity.CENTER; textSize = 12f }
+
+    private fun bigBtn(t: String, color: Int, tc: Int, on: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; setTextColor(tc); textSize = 15f; background = bg(color, 24)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) }
+        setOnClickListener { on() }
+    }
+
+    private fun onStatus(s: Status) {
+        val msgs = diag.feed(s.voltageV, s.currentA, cells)
+        if (msgs.isNotEmpty()) { for (m in msgs) addEvent(m); buzz() }
+        if (page == 2) renderDiag()
+    }
+
+    private fun fmtOr(x: Double?, f: String): String = if (x == null) "--" else f.format(x)
+
+    private fun renderDiag() {
+        val cur = diag.state
+        for ((c, s) in listOf(chipRun to CarState.RUN, chipIsg to CarState.ISG, chipOff to CarState.OFF)) {
+            val on = s == cur
+            val col = when (s) { CarState.RUN -> C_OK; CarState.ISG -> C_WARN; else -> C_ACCENT }
+            c.background = bg(if (on) col else C_TILE, 10)
+            c.setTextColor(if (on) (if (s == CarState.OFF) C_ONACC else Color.BLACK) else C_MUTED)
+        }
+        tState.text = diag.stateLabel()
+        tShock.text = diag.lines("shocks", 5).let { if (it.isEmpty()) "아직 없어요" else it.joinToString("\n\n") }
+        dStartV.text = fmtOr(diag.startMinV(), "%.2f V")
+        dStartA.text = fmtOr(diag.startMaxA(), "%.0f A")
+        val sc = diag.startMinCell()
+        dStartCap.text = "시동 때 가장 낮은 셀: " + (if (sc == null) "--" else "%.3f V".format(sc))
+        dChg.text = fmtOr(diag.chargeMax(), "+%.0f A")
+        dChgCap.text = "기준 %.0fA 초과 %d회".format(diag.limChgA, diag.surges())
+        val dv = diag.devToday()
+        dDev.text = fmtOr(dv, "%.3f V")
+        dDev.setTextColor(if (dv == null) C_TEXT else if (dv < 0.05) C_OK else if (dv < diag.limDev) C_WARN else C_BAD)
+        val ia = diag.idleAvgMa()
+        dIdleAvg.text = fmtOr(ia, "%.0f mA")
+        dIdleAvg.setTextColor(if (ia != null && ia / 1000.0 > diag.limIdleA) C_BAD else C_TEXT)
+        dIdleMax.text = fmtOr(diag.idleMaxMa(), "%.0f mA")
+        tStarts.text = diag.lines("starts", 5).let { if (it.isEmpty()) "아직 없어요" else it.joinToString("\n") }
+        tDoor.text = diag.lines("doors", 5).let { if (it.isEmpty()) "아직 없어요" else it.joinToString("\n\n") }
+        btnTest.text = if (diag.testOn) "테스트 끝내기" else "문 열기 테스트 시작"
+        tTest.text = diag.testLine()
+        devBars.set(diag.devDays())
+        lChg.text = "%.0f A 초과".format(diag.limChgA)
+        lV.text = "%.2f V 초과".format(diag.limV)
+        lDev.text = "%.2f V 초과".format(diag.limDev)
+        lIdle.text = "%.2f A 초과".format(diag.limIdleA)
+    }
+
+    private fun toggleTest() {
+        if (diag.testOn) {
+            diag.stopTest()
+            Toast.makeText(this, "테스트 기록을 저장했어요", Toast.LENGTH_SHORT).show()
+        } else {
+            if (diag.state == CarState.RUN) Toast.makeText(this, "시동이 걸려 있어요. 끄고 하면 더 정확해요", Toast.LENGTH_LONG).show()
+            diag.startTest()
+        }
+        renderDiag()
+    }
+
+    private fun onShock() {
+        diag.markShock(cells)
+        Toast.makeText(this, "충격 순간을 기록했어요", Toast.LENGTH_SHORT).show()
+        renderDiag()
+    }
+
+    private fun showLimits() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(8)); background = bg(C_BG, 24) }
+        box.addView(TextView(this).apply { text = "경고 기준"; setTextColor(C_ACCENT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(8)) })
+        fun field(name: String, v: Double, dec: Int): EditText {
+            box.addView(label(name).apply { setPadding(0, dp(8), 0, 0) })
+            val e = EditText(this).apply {
+                setText("%.${dec}f".format(v)); setTextColor(C_TEXT); textSize = 16f
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
+            box.addView(e)
+            return e
+        }
+        val eChg = field("충전 전류가 이 값(A)을 넘으면 경고", diag.limChgA, 0)
+        val eV = field("전압이 이 값(V)을 넘으면 경고", diag.limV, 2)
+        val eDev = field("셀 편차가 이 값(V)을 넘으면 경고", diag.limDev, 2)
+        val eIdle = field("시동 끈 뒤 전류가 이 값(A)을 넘으면 경고", diag.limIdleA, 2)
+        var dlg: AlertDialog? = null
+        box.addView(bigBtn("저장", C_ACCENT, C_ONACC) {
+            eChg.text.toString().replace(',', '.').toDoubleOrNull()?.let { diag.limChgA = it.coerceIn(20.0, 300.0) }
+            eV.text.toString().replace(',', '.').toDoubleOrNull()?.let { diag.limV = it.coerceIn(13.0, 15.0) }
+            eDev.text.toString().replace(',', '.').toDoubleOrNull()?.let { diag.limDev = it.coerceIn(0.02, 0.5) }
+            eIdle.text.toString().replace(',', '.').toDoubleOrNull()?.let { diag.limIdleA = it.coerceIn(0.02, 5.0) }
+            dlg?.dismiss()
+            renderDiag()
+        })
+        box.addView(TextView(this).apply { text = "처음 값: 충전 100A, 전압 14.0V, 셀 편차 0.10V, 시동 끈 뒤 0.10A"; setTextColor(C_MUTED); textSize = 11f; setPadding(0, dp(8), 0, dp(8)) })
+        dlg = AlertDialog.Builder(this).setView(box).create()
+        dlg?.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg?.show()
+    }
+
+    private fun shareReport() {
+        val i = info
+        val head = if (i != null) "에코파워팩 제논 12V · 일련번호 ${i.sequence} · 사이클 ${i.cycles}회 · 제조일 ${i.date}" else "에코파워팩 제논 12V"
+        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, diag.report(head, cells)) }
+        startActivity(Intent.createChooser(send, "기록 공유"))
     }
 
     override fun onDestroy() { super.onDestroy(); stopScan(); gatt?.close() }

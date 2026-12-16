@@ -172,7 +172,8 @@ class LineChartView(c: Context, private val lineColor: Int) : View(c) {
         line.strokeWidth = 2 * d; tx.textSize = 11 * d
         for (g in 0..3) cv.drawLine(0f, h * g / 3f, w, h * g / 3f, grid)
         if (data.size < 2) { cv.drawText("데이터 모으는 중...", 8 * d, h / 2, tx); return }
-        var mn = data.min(); var mx = data.max()
+        val realMn = data.min(); val realMx = data.max()
+        var mn = realMn; var mx = realMx
         if (mx - mn < 0.02f) { mn -= 0.01f; mx += 0.01f }
         val pad = (mx - mn) * 0.1f; mn -= pad; mx += pad
         val path = Path(); val fp = Path()
@@ -183,8 +184,8 @@ class LineChartView(c: Context, private val lineColor: Int) : View(c) {
         }
         fp.lineTo(w, h); fp.close()
         cv.drawPath(fp, fill); cv.drawPath(path, line)
-        cv.drawText("%.2f%s".format(mx, unit), 4 * d, 13 * d, tx)
-        cv.drawText("%.2f%s".format(mn, unit), 4 * d, h - 4 * d, tx)
+        cv.drawText("%.2f%s".format(realMx, unit), 4 * d, 13 * d, tx)
+        cv.drawText("%.2f%s".format(realMn, unit), 4 * d, h - 4 * d, tx)
     }
 }
 
@@ -235,6 +236,38 @@ class TempView(c: Context) : View(c) {
             cv.drawText("T${i + 1}", 0f, y + 5 * d, lab)
             valp.color = when { v >= 50 -> C_BAD; v >= 45 -> C_WARN; v <= 0 -> C_ACCENT; else -> C_TEXT }
             cv.drawText("${v}℃", width.toFloat(), y + 5 * d, valp)
+        }
+    }
+}
+
+/** 날짜별 셀 편차 (충전이 끝났을 때) */
+class DevBarsView(c: Context) : View(c) {
+    private var rows: List<Pair<String, Double>> = emptyList()
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_MUTED }
+    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_TEXT; textAlign = Paint.Align.RIGHT }
+    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun set(r: List<Pair<String, Double>>) { rows = r; invalidate() }
+    override fun onMeasure(w: Int, h: Int) {
+        val d = resources.displayMetrics.density
+        setMeasuredDimension(MeasureSpec.getSize(w), (maxOf(rows.size, 1) * 30 * d).toInt())
+    }
+    override fun onDraw(cv: Canvas) {
+        val d = resources.displayMetrics.density
+        lab.textSize = 12 * d; num.textSize = 12 * d
+        val left = 44 * d; val right = width - 72 * d
+        rows.forEachIndexed { i, r ->
+            val y = i * 30 * d
+            cv.drawText(r.first, 0f, y + 19 * d, lab)
+            bar.color = C_TRACK
+            cv.drawRoundRect(RectF(left, y + 9 * d, right, y + 19 * d), 5 * d, 5 * d, bar)
+            if (r.second >= 0) {
+                val f = (r.second / 0.4).coerceIn(0.02, 1.0).toFloat()
+                bar.color = if (r.second < 0.05) C_OK else if (r.second < 0.1) C_WARN else C_BAD
+                cv.drawRoundRect(RectF(left, y + 9 * d, left + (right - left) * f, y + 19 * d), 5 * d, 5 * d, bar)
+                cv.drawText("%.3f V".format(r.second), width.toFloat(), y + 19 * d, num)
+            } else {
+                cv.drawText("--", width.toFloat(), y + 19 * d, num)
+            }
         }
     }
 }
