@@ -83,6 +83,27 @@ class Diag(ctx: Context) {
     private var testPeakA = 0.0
     private var testAh = 0.0
 
+    // 부품별 전기 사용 테스트
+    var loadOn = false
+        private set
+    var loadName = ""
+        private set
+    var loadRun = false
+        private set
+    var loadPhase = 0
+        private set
+    private var loadT0 = 0L
+    private var loadBaseSum = 0.0
+    private var loadBaseN = 0
+    private var loadBase = 0.0
+    private var loadPeak = 0.0
+    private var loadMinV = 99.0
+    private var loadAh = 0.0
+    private var loadSumD = 0.0
+    private var loadN = 0
+    private var loadCur = 0.0
+    private var loadT1 = 0L
+
     // 시동 끈 뒤 한 번의 주차 구간
     private var offSum = 0.0
     private var offN = 0
@@ -201,8 +222,27 @@ class Diag(ctx: Context) {
             if (now - testT0 > 180000L) { stopTest(); out.add("문 열기 테스트를 3분 지나 자동으로 끝냈어요") }
         }
 
+        // 4-2) 부품 테스트
+        if (loadOn) {
+            if (loadPhase == 1) {
+                loadBaseSum += a; loadBaseN++
+                if (now - loadT0 >= 10000L && loadBaseN > 0) {
+                    loadBase = loadBaseSum / loadBaseN
+                    loadPhase = 2; loadT1 = now; loadMinV = v
+                }
+            } else {
+                val dd = loadBase - a
+                loadCur = dd
+                if (dd > loadPeak) loadPeak = dd
+                if (v < loadMinV) loadMinV = v
+                if (dd > 1.0) { loadSumD += dd; loadN++ }
+                if (dd > 0) loadAh += dd * dt / 3600.0
+                if (now - loadT0 > 300000L) { stopLoad(); out.add("부품 테스트를 5분 지나 자동으로 끝냈어요") }
+            }
+        }
+
         // 5) 시동 끈 뒤: 새는 전류 / 문 열림 추정
-        if (!running && !startOn && !testOn) {
+        if (!running && !startOn && !testOn && !loadOn) {
             if (!doorOn) {
                 val quiet = now - nonRunSince
                 if (quiet > 10000L && base - a >= 4.0 && a > -60.0) {
@@ -228,7 +268,7 @@ class Diag(ctx: Context) {
             val extra = doorBase - a
             if (extra > 0) doorAh += extra * dt / 3600.0
             if (extra < 1.5) doorQuiet++ else doorQuiet = 0
-            if (doorQuiet >= 3 || now - doorT0 > 120000L || running || testOn) { finishDoor(now); base = a }
+            if (doorQuiet >= 3 || now - doorT0 > 120000L || running || testOn || loadOn) { finishDoor(now); base = a }
         }
 
         // 6) 충전이 끝난 상태에서 셀 편차 기록 (하루 한 번, 최근 값으로 덮어씀)
@@ -298,6 +338,41 @@ class Diag(ctx: Context) {
         return "측정 중 %d초  평소 %.2fA → 최대 %.1fA  최저 %.2fV".format(sec, testBase, testPeakA, testMinV)
     }
 
+    // ---- 부품 테스트 ----
+    fun startLoad(name: String, runMode: Boolean) {
+        if (loadOn) return
+        if (testOn) stopTest()
+        doorOn = false
+        loadOn = true; loadName = name; loadRun = runMode; loadPhase = 1
+        loadT0 = System.currentTimeMillis()
+        loadBaseSum = 0.0; loadBaseN = 0; loadBase = 0.0; loadPeak = 0.0
+        loadMinV = 99.0; loadAh = 0.0; loadSumD = 0.0; loadN = 0; loadCur = 0.0
+    }
+
+    fun stopLoad() {
+        if (!loadOn) return
+        val now = System.currentTimeMillis()
+        val phase = loadPhase
+        loadOn = false; loadPhase = 0
+        if (phase < 2) return
+        val sec = ((now - loadT1) / 1000L).toInt()
+        val avg = if (loadN > 0) loadSumD / loadN else 0.0
+        val mode = if (loadRun) "시동 걸림" else "시동 꺼짐"
+        val line = "%s  %s · %s  평소 %.2fA → 늘어난 %.1fA(평균 %.1fA)  최저 %.2fV  %.3fAh  %d초".format(
+            stamp(loadT1), loadName, mode, loadBase, loadPeak, avg, loadMinV, loadAh, sec)
+        addLine("loads", line, 40)
+    }
+
+    fun loadLine(): String {
+        if (!loadOn) return ""
+        val now = System.currentTimeMillis()
+        return if (loadPhase == 1) "기준 전류 재는 중 %d초 / 10초. 아직 켜지 마세요".format(((now - loadT0) / 1000L).toInt())
+        else "켜 주세요. 지금 +%.1fA · 최대 +%.1fA · 최저 %.2fV".format(loadCur.coerceAtLeast(0.0), loadPeak, loadMinV)
+    }
+
+    fun loadBaseText(): String = if (loadOn && loadPhase >= 2) "%.2f A".format(loadBase) else "--"
+    fun loadDeltaText(): String = if (loadOn && loadPhase >= 2) "+%.1f A".format(loadCur.coerceAtLeast(0.0)) else "-- A"
+
     // ---- 충격 기록 ----
     fun markShock(cells: List<Double>): String {
         val now = System.currentTimeMillis()
@@ -366,6 +441,8 @@ class Diag(ctx: Context) {
         for ((l, d) in devDays()) sb.append("- ").append(l).append(": ").append(if (d >= 0) "%.3fV".format(d) else "기록 없음").append("\n")
         val st = lines("starts", 5)
         if (st.isNotEmpty()) { sb.append("\n■ 최근 시동 기록\n"); st.forEach { sb.append("- ").append(it).append("\n") } }
+        val ld = lines("loads", 10)
+        if (ld.isNotEmpty()) { sb.append("\n■ 부품별 전기 사용 테스트\n"); ld.forEach { sb.append("- ").append(it).append("\n") } }
         val sh = lines("shocks", 5)
         if (sh.isNotEmpty()) { sb.append("\n■ 충격 기록\n"); sh.forEach { sb.append("- ").append(it).append("\n") } }
         val dr = lines("doors", 5)

@@ -45,6 +45,21 @@ class MainActivity : Activity() {
     private lateinit var stats: Stats
     private lateinit var diag: Diag
     private lateinit var pageC: ScrollView
+    private lateinit var pageD: ScrollView
+    private lateinit var tab4: TextView
+    private lateinit var modeOff: TextView
+    private lateinit var modeRun: TextView
+    private lateinit var tLoadAuto: TextView
+    private lateinit var tLoadLive: TextView
+    private lateinit var tLoadBase: TextView
+    private lateinit var tLoadDelta: TextView
+    private lateinit var tLoadList: TextView
+    private lateinit var tLoadSel: TextView
+    private lateinit var btnLoad: Button
+    private val loadChips = ArrayList<TextView>()
+    private val loadNames = listOf("시트 열선", "시트 통풍", "에어컨 송풍기", "파워시트", "앰비언트 라이트", "윙스텝 · 문", "실내등", "헤드라이트")
+    private var selLoad = ""
+    private var selRun = false
     private lateinit var tab3: TextView
     private lateinit var tState: TextView
     private lateinit var chipRun: TextView
@@ -189,7 +204,7 @@ class MainActivity : Activity() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x; val dy = e2.y - e1.y
-                if (abs(dx) > dp(80) && abs(dx) > abs(dy) * 1.5f) showPage((page + (if (dx < 0) 1 else -1)).coerceIn(0, 2))
+                if (abs(dx) > dp(80) && abs(dx) > abs(dy) * 1.5f) showPage((page + (if (dx < 0) 1 else -1)).coerceIn(0, 3))
                 return false
             }
         })
@@ -224,12 +239,14 @@ class MainActivity : Activity() {
 
         // 탭
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
-        tab1 = TextView(this).apply { text = "실시간"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(0) } }
-        tab2 = TextView(this).apply { text = "그래프"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(1) } }
-        tab3 = TextView(this).apply { text = "진단"; gravity = Gravity.CENTER; textSize = 14f; setOnClickListener { showPage(2) } }
+        tab1 = TextView(this).apply { text = "실시간"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(0) } }
+        tab2 = TextView(this).apply { text = "그래프"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(1) } }
+        tab3 = TextView(this).apply { text = "진단"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(2) } }
+        tab4 = TextView(this).apply { text = "테스트"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(3) } }
         tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        tabs.addView(tab3, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
+        tabs.addView(tab3, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        tabs.addView(tab4, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
         outer.addView(tabs)
 
         alert = TextView(this).apply {
@@ -408,10 +425,60 @@ class MainActivity : Activity() {
         dg.addView(TextView(this).apply { text = "※ 앱을 켜 둔 동안만 기록돼요. 약 1초 간격으로 읽어서 아주 짧은 순간은 놓칠 수 있어요."; setTextColor(C_MUTED); textSize = 11f; setPadding(dp(4), dp(12), dp(4), 0) })
         pageC = scroll(dg)
 
+        // ---- 4쪽: 부품 테스트 ----
+        val lg = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val l1 = card()
+        l1.addView(title("1. 차 상태"))
+        val mr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeOff = chip("시동 꺼짐").apply { textSize = 14f; setOnClickListener { if (!diag.loadOn) { selRun = false; renderLoad() } } }
+        modeRun = chip("시동 걸림").apply { textSize = 14f; setOnClickListener { if (!diag.loadOn) { selRun = true; renderLoad() } } }
+        mr.addView(modeOff, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        mr.addView(modeRun, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(4) })
+        l1.addView(mr)
+        tLoadAuto = cap("")
+        l1.addView(tLoadAuto)
+        lg.addView(l1)
+
+        val l2 = card()
+        l2.addView(title("2. 무엇을 테스트할까요"))
+        var rowL: LinearLayout? = null
+        for ((i, n) in loadNames.withIndex()) {
+            if (i % 2 == 0) { rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; l2.addView(rowL, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }) }
+            val c = chip(n).apply { textSize = 13f; setOnClickListener { if (!diag.loadOn) { selLoad = n; renderLoad() } } }
+            loadChips.add(c)
+            rowL!!.addView(c, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i % 2 == 0) rightMargin = dp(4) else leftMargin = dp(4) })
+        }
+        val cc = chip("+ 직접 이름 정하기").apply { textSize = 13f; setOnClickListener { if (!diag.loadOn) askLoadName() } }
+        loadChips.add(cc)
+        l2.addView(cc, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        lg.addView(l2)
+
+        val l3 = card()
+        l3.addView(title("3. 측정"))
+        tLoadSel = TextView(this).apply { setTextColor(C_TEXT); textSize = 13f }
+        l3.addView(tLoadSel)
+        tLoadLive = TextView(this).apply { setTextColor(C_ACCENT); textSize = 12f; setPadding(0, dp(6), 0, dp(6)) }
+        l3.addView(tLoadLive)
+        tLoadBase = value(20f); tLoadDelta = value(20f)
+        l3.addView(row(tile("평소 전류", tLoadBase), tile("늘어난 전류", tLoadDelta)))
+        btnLoad = bigBtn("측정 시작", C_ACCENT, C_ONACC) { toggleLoad() }
+        l3.addView(btnLoad)
+        l3.addView(cap("기준을 10초 재고, 안내가 나오면 부품을 켜세요. 다 쓴 뒤 측정 끝내기를 누르면 저장돼요. 5분이 지나면 자동으로 끝나요."))
+        lg.addView(l3)
+
+        val l4 = card()
+        l4.addView(title("결과 모아보기"))
+        tLoadList = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f }
+        l4.addView(tLoadList)
+        l4.addView(cap("같은 부품을 시동 꺼짐·걸림으로 나눠 비교해 보세요. A/S용 요약 글에도 들어가요."))
+        lg.addView(l4)
+        pageD = scroll(lg)
+
         val frame = FrameLayout(this)
         frame.addView(pageA, FrameLayout.LayoutParams(-1, -1))
         frame.addView(pageB, FrameLayout.LayoutParams(-1, -1))
         frame.addView(pageC, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(pageD, FrameLayout.LayoutParams(-1, -1))
         outer.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(outer)
         showPage(page)
@@ -499,12 +566,14 @@ class MainActivity : Activity() {
         pageA.visibility = if (p == 0) View.VISIBLE else View.GONE
         pageB.visibility = if (p == 1) View.VISIBLE else View.GONE
         pageC.visibility = if (p == 2) View.VISIBLE else View.GONE
-        for ((i, t) in listOf(tab1, tab2, tab3).withIndex()) {
+        pageD.visibility = if (p == 3) View.VISIBLE else View.GONE
+        for ((i, t) in listOf(tab1, tab2, tab3, tab4).withIndex()) {
             val on = i == p
             t.setTextColor(if (on) C_ONACC else C_MUTED)
             t.background = bg(if (on) C_ACCENT else C_CARD, 20)
         }
         if (p == 2) renderDiag()
+        if (p == 3) renderLoad()
     }
 
     private fun setConn(t: String, c: Int) { connText.text = "● $t"; connText.setTextColor(c) }
@@ -719,6 +788,7 @@ class MainActivity : Activity() {
         val msgs = diag.feed(s.voltageV, s.currentA, cells)
         if (msgs.isNotEmpty()) { for (m in msgs) addEvent(m); buzz() }
         if (page == 2) renderDiag()
+        if (page == 3) renderLoad()
     }
 
     private fun fmtOr(x: Double?, f: String): String = if (x == null) "--" else f.format(x)
@@ -755,6 +825,62 @@ class MainActivity : Activity() {
         lV.text = "%.2f V 초과".format(diag.limV)
         lDev.text = "%.2f V 초과".format(diag.limDev)
         lIdle.text = "%.2f A 초과".format(diag.limIdleA)
+    }
+
+    private fun renderLoad() {
+        val auto = diag.state
+        if (!diag.loadOn && !loadAutoSet) { selRun = auto == CarState.RUN; loadAutoSet = true }
+        for ((c, on) in listOf(modeOff to !selRun, modeRun to selRun)) {
+            c.background = bg(if (on) C_ACCENT else C_TILE, 12)
+            c.setTextColor(if (on) C_ONACC else C_MUTED)
+        }
+        tLoadAuto.text = "지금 차 상태: " + diag.stateLabel() + " (자동 감지)"
+        for ((i, c) in loadChips.withIndex()) {
+            val on = if (i < loadNames.size) loadNames[i] == selLoad else (selLoad.isNotEmpty() && selLoad !in loadNames)
+            c.background = bg(if (on) C_ACCENT else C_TILE, 10)
+            c.setTextColor(if (on) C_ONACC else C_TEXT)
+            if (i == loadNames.size) c.text = if (selLoad.isNotEmpty() && selLoad !in loadNames) selLoad else "+ 직접 이름 정하기"
+        }
+        val shown = if (diag.loadOn) diag.loadName else selLoad
+        val modeTxt = if (diag.loadOn) (if (diag.loadRun) "시동 걸림" else "시동 꺼짐") else (if (selRun) "시동 걸림" else "시동 꺼짐")
+        tLoadSel.text = if (shown.isEmpty()) "부품을 먼저 고르세요" else "$shown · $modeTxt"
+        tLoadLive.text = diag.loadLine()
+        tLoadBase.text = diag.loadBaseText()
+        tLoadDelta.text = diag.loadDeltaText()
+        btnLoad.text = if (diag.loadOn) "측정 끝내기" else "측정 시작"
+        tLoadList.text = diag.lines("loads", 10).let { if (it.isEmpty()) "아직 없어요" else it.joinToString("\n\n") }
+    }
+
+    private var loadAutoSet = false
+
+    private fun askLoadName() {
+        val e = EditText(this).apply { setTextColor(C_TEXT); textSize = 16f; hint = "예: 뒷좌석 모니터"; setHintTextColor(C_MUTED) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(12)); background = bg(C_BG, 24) }
+        box.addView(TextView(this).apply { text = "부품 이름"; setTextColor(C_ACCENT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD })
+        box.addView(e)
+        var dlg: AlertDialog? = null
+        box.addView(bigBtn("확인", C_ACCENT, C_ONACC) {
+            val n = e.text.toString().trim()
+            if (n.isNotEmpty()) { selLoad = n.take(16); renderLoad() }
+            dlg?.dismiss()
+        })
+        dlg = AlertDialog.Builder(this).setView(box).create()
+        dlg?.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg?.show()
+    }
+
+    private fun toggleLoad() {
+        if (diag.loadOn) {
+            val ok = diag.loadPhase >= 2
+            diag.stopLoad()
+            Toast.makeText(this, if (ok) "결과를 저장했어요" else "기준을 다 재기 전에 끝내서 저장하지 않았어요", Toast.LENGTH_SHORT).show()
+        } else {
+            if (selLoad.isEmpty()) { Toast.makeText(this, "부품을 먼저 골라 주세요", Toast.LENGTH_SHORT).show(); return }
+            if (st == null) { Toast.makeText(this, "먼저 연결해 주세요", Toast.LENGTH_SHORT).show(); return }
+            if (selRun != (diag.state == CarState.RUN)) Toast.makeText(this, "고른 차 상태와 지금 감지된 상태가 달라요", Toast.LENGTH_LONG).show()
+            diag.startLoad(selLoad, selRun)
+        }
+        renderLoad()
     }
 
     private fun toggleTest() {
