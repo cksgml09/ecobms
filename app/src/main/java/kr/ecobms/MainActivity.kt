@@ -448,9 +448,9 @@ class MainActivity : Activity() {
             loadChips.add(c)
             rowL!!.addView(c, LinearLayout.LayoutParams(0, dp(40), 1f).apply { if (i % 2 == 0) rightMargin = dp(4) else leftMargin = dp(4) })
         }
-        val cc = chip("+ 직접 이름 정하기").apply { textSize = 13f; setOnClickListener { if (!diag.loadOn) askLoadName() } }
-        loadChips.add(cc)
-        l2.addView(cc, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        val customChip = chip("+ 직접 이름 정하기").apply { textSize = 13f; setOnClickListener { if (!diag.loadOn) askLoadName() } }
+        loadChips.add(customChip)
+        l2.addView(customChip, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
         lg.addView(l2)
 
         val l3 = card()
