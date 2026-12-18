@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private lateinit var lDev: TextView
     private lateinit var lIdle: TextView
     private lateinit var trip: TripLogger
+    private lateinit var socEst: SocEst
     private var askedLoc = false
     private lateinit var pageA: ScrollView
     private lateinit var pageB: ScrollView
@@ -202,6 +203,7 @@ class MainActivity : Activity() {
         stats = Stats(this)
         diag = Diag(this)
         trip = TripLogger(this)
+        socEst = SocEst(this)
         loadEvents()
         gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -739,8 +741,9 @@ class MainActivity : Activity() {
             stats.feed(s.voltageV, s.currentA)
             trip.sample(s.voltageV, s.currentA, s.soc)
             val a = s.currentA
+            val pct = socEst.feed(s.voltageV, a, s.soc)
             val state = when { a > 0.05 -> "충전 중"; a < -0.05 -> "사용 중"; else -> "대기" }
-            ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state, if (a > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
+            ring.set(pct, if (pct >= 50) C_OK else if (pct >= 20) C_WARN else C_BAD, state, if (a > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
             tVolt.text = "%.2f V".format(s.voltageV)
             tVolt.setTextColor(if (s.voltageV >= HIGH_V) C_BAD else C_TEXT)
             tAmp.text = "%+.2f A".format(a)
@@ -784,17 +787,17 @@ class MainActivity : Activity() {
                 else -> null
             }
             if (warn != null) { alert.text = warn; alert.visibility = View.VISIBLE }
-            tRaw.text = "원본 " + s.raw.joinToString(" ") { b -> "%02X".format(b) }
+            tRaw.text = "BMS 잔량 ${s.soc}% (멈춤 의심) · 원본 " + s.raw.joinToString(" ") { b -> "%02X".format(b) }
 
             info?.let {
-                val remain = it.capacityAh * s.soc / 100.0
+                val remain = socEst.ah
                 tRemain.text = "%.1f Ah".format(remain)
-                tLeft.text = "%.1f Ah".format(maxOf(0.0, it.capacityAh - remain))
-                tTotal.text = "%.1f Ah".format(it.capacityAh)
+                tLeft.text = "%.1f Ah".format(maxOf(0.0, SocEst.CAP - remain))
+                tTotal.text = "%.1f Ah".format(SocEst.CAP)
                 tEnergy.text = "약 %,.0f Wh".format(remain * it.designV)
                 tEta.text = when {
                     a < -1.0 -> "사용 가능 약 %.1f시간".format(remain / -a)
-                    a > 1.0 -> if (it.capacityAh - remain < 0.5) "완충 상태" else "완충까지 약 %.1f시간".format((it.capacityAh - remain) / a)
+                    a > 1.0 -> if (SocEst.CAP - remain < 0.5) "완충 상태" else "완충까지 약 %.1f시간".format((SocEst.CAP - remain) / a)
                     else -> "대기 중"
                 }
             }
