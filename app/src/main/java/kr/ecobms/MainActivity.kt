@@ -83,6 +83,8 @@ class MainActivity : Activity() {
     private lateinit var lV: TextView
     private lateinit var lDev: TextView
     private lateinit var lIdle: TextView
+    private lateinit var trip: TripLogger
+    private var askedLoc = false
     private lateinit var pageA: ScrollView
     private lateinit var pageB: ScrollView
     private lateinit var tab1: TextView
@@ -199,6 +201,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stats = Stats(this)
         diag = Diag(this)
+        trip = TripLogger(this)
         loadEvents()
         gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -210,6 +213,12 @@ class MainActivity : Activity() {
         })
 
         buildUi()
+        if (need().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) ensureLoc()
+    }
+
+    private fun ensureLoc() {
+        if (trip.hasPermission()) { trip.start(); return }
+        if (!askedLoc && trip.enabled) { askedLoc = true; requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2) }
     }
 
     private fun buildUi() {
@@ -554,7 +563,32 @@ class MainActivity : Activity() {
         lr.addView(Button(this).apply { text = "지우기"; isAllCaps = false; setTextColor(C_TEXT); background = bg(C_CARD, 18); setOnClickListener { sp().edit().remove("logo_$themeIdx").apply(); logoSlot.set(null, themeIdx == 2); dlg?.dismiss() } }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(4) })
         box.addView(lr)
         box.addView(TextView(this).apply { text = "갤러리에 있는 내 이미지 파일을 그대로 써요. 배경이 투명한 PNG가 가장 깔끔해요."; setTextColor(C_MUTED); textSize = 11f; setPadding(0, dp(8), 0, dp(8)) })
-        dlg = AlertDialog.Builder(this).setView(box).create()
+        box.addView(TextView(this).apply { text = "주행 기록 (GPS)"; setTextColor(C_ACCENT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(14), 0, dp(6)) })
+        val tStat = TextView(this).apply { setTextColor(C_TEXT); textSize = 12f; text = trip.statusText() }
+        val btnOn = Button(this).apply {
+            isAllCaps = false; setTextColor(C_ONACC); background = bg(C_ACCENT, 18)
+            text = if (trip.enabled) "기록 끄기" else "기록 켜기"
+            setOnClickListener { trip.enabled = !trip.enabled; if (trip.enabled) { askedLoc = false; ensureLoc() }; text = if (trip.enabled) "기록 끄기" else "기록 켜기"; tStat.text = trip.statusText() }
+        }
+        box.addView(btnOn, LinearLayout.LayoutParams(-1, dp(44)))
+        val etToken = EditText(this).apply {
+            hint = "열쇠(토큰) 붙여넣기"; textSize = 12f; setTextColor(C_TEXT); setHintTextColor(C_MUTED); setSingleLine(true)
+            setText(if (trip.token.isBlank()) "" else "저장됨 (바꾸려면 새로 붙여넣기)")
+        }
+        box.addView(etToken, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        box.addView(Button(this).apply {
+            text = "열쇠 저장하고 지금 올리기"; isAllCaps = false; setTextColor(C_TEXT); background = bg(C_CARD, 18)
+            setOnClickListener {
+                val t = etToken.text.toString().trim()
+                if (t.isNotEmpty() && !t.startsWith("저장됨")) trip.token = t
+                trip.uploadNow()
+                ui.postDelayed({ tStat.text = trip.statusText() }, 2500)
+                tStat.text = trip.statusText()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        box.addView(tStat, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        val sv = ScrollView(this).apply { addView(box); background = bg(C_BG, 24) }
+        dlg = AlertDialog.Builder(this).setView(sv).create()
         dlg?.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dlg?.show()
     }
@@ -605,7 +639,10 @@ class MainActivity : Activity() {
         ui.postDelayed({ stopScan(); if (gatt == null) setConn("배터리를 못 찾았어요. 다시 눌러주세요", C_BAD) }, 15000)
     }
 
-    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { if (r.all { it == 0 }) startScan() }
+    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
+        if (c == 2) { if (r.all { it == 0 }) trip.start(); return }
+        if (r.all { it == 0 }) { startScan(); ensureLoc() }
+    }
 
     private fun stopScan() {
         if (!scanning) return
@@ -700,6 +737,7 @@ class MainActivity : Activity() {
         if (s != null) {
             watch(s)
             stats.feed(s.voltageV, s.currentA)
+            trip.sample(s.voltageV, s.currentA, s.soc)
             val a = s.currentA
             val state = when { a > 0.05 -> "충전 중"; a < -0.05 -> "사용 중"; else -> "대기" }
             ring.set(s.soc, if (s.soc >= 50) C_OK else if (s.soc >= 20) C_WARN else C_BAD, state, if (a > 0.05 && s.chargeMos) 1 else if (!s.chargeMos) 2 else 0)
@@ -938,5 +976,5 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(send, "기록 공유"))
     }
 
-    override fun onDestroy() { super.onDestroy(); stopScan(); gatt?.close() }
+    override fun onDestroy() { super.onDestroy(); trip.stop(); stopScan(); gatt?.close() }
 }
