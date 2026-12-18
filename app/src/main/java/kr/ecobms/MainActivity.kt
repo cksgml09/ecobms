@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var lIdle: TextView
     private lateinit var trip: TripLogger
     private lateinit var socEst: SocEst
+    private var lastBms = 0
     private var askedLoc = false
     private lateinit var pageA: ScrollView
     private lateinit var pageB: ScrollView
@@ -204,6 +205,7 @@ class MainActivity : Activity() {
         diag = Diag(this)
         trip = TripLogger(this)
         socEst = SocEst(this)
+        diag.onEvent = { k, v, a -> trip.event(k, v, a, socEst.pct(), lastBms, diag.state.name) }
         loadEvents()
         gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -739,7 +741,9 @@ class MainActivity : Activity() {
         if (s != null) {
             watch(s)
             stats.feed(s.voltageV, s.currentA)
-            trip.sample(s.voltageV, s.currentA, s.soc)
+            lastBms = s.soc
+            trip.sample(s.voltageV, s.currentA, socEst.pct(), s.soc, diag.state.name)
+            if (socEst.justFull) { socEst.justFull = false; trip.event("full", s.voltageV, s.currentA, 100, s.soc, diag.state.name) }
             val a = s.currentA
             val pct = socEst.feed(s.voltageV, a, s.soc)
             val state = when { a > 0.05 -> "충전 중"; a < -0.05 -> "사용 중"; else -> "대기" }

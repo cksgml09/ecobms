@@ -67,7 +67,7 @@ class TripLogger(private val ctx: Context) {
     }
 
     /** 배터리 값이 들어올 때마다 부른다. 5초에 한 번만 기록하고, 멈춰 있으면 30초에 한 번만 기록한다. */
-    fun sample(v: Double, a: Double, soc: Int) {
+    fun sample(v: Double, a: Double, soc: Int, bms: Int, state: String) {
         if (!running) return
         val now = System.currentTimeMillis()
         if (now - lastRow < 5000) return
@@ -78,14 +78,25 @@ class TripLogger(private val ctx: Context) {
         val w = written
         if (kmh == 0.0 && w != null && l.distanceTo(w) < 10f && now - lastRow < 30000) return
         lastRow = now; written = l
+        write(now, l.latitude, l.longitude, kmh, v, a, soc, bms, state, "")
+        if (now - lastUp > 300000) { lastUp = now; uploadNow() }
+    }
+
+    /** 시동, 만충 같은 순간을 한 줄로 남긴다. GPS가 없으면 좌표는 0으로 둔다. */
+    fun event(ev: String, v: Double, a: Double, soc: Int, bms: Int, state: String) {
+        if (!enabled) return
+        val l = last
+        write(System.currentTimeMillis(), l?.latitude ?: 0.0, l?.longitude ?: 0.0, if (l != null && l.hasSpeed()) l.speed * 3.6 else 0.0, v, a, soc, bms, state, ev)
+    }
+
+    private fun write(now: Long, lat: Double, lon: Double, kmh: Double, v: Double, a: Double, soc: Int, bms: Int, state: String, ev: String) {
         try {
             val f = File(dir, day.format(Date(now)) + ".csv")
             val fresh = !f.exists()
-            f.appendText((if (fresh) "t,lat,lon,kmh,v,a,soc\n" else "") +
-                "%d,%.6f,%.6f,%.1f,%.2f,%.2f,%d\n".format(Locale.US, now, l.latitude, l.longitude, kmh, v, a, soc))
+            f.appendText((if (fresh) "t,lat,lon,kmh,v,a,soc,bms,state,ev\n" else "") +
+                "%d,%.6f,%.6f,%.1f,%.2f,%.2f,%d,%d,%s,%s\n".format(Locale.US, now, lat, lon, kmh, v, a, soc, bms, state, ev))
             todayRows++
         } catch (e: Exception) {}
-        if (now - lastUp > 300000) { lastUp = now; uploadNow() }
     }
 
     private fun onWifi(): Boolean {

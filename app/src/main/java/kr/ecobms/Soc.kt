@@ -12,6 +12,7 @@ class SocEst(ctx: Context) {
     private var lastT = 0L
     private var fullSince = 0L
     private var lastSave = 0L
+    var justFull = false
 
     fun pct() = (ah / CAP * 100).roundToInt().coerceIn(0, 100)
 
@@ -26,7 +27,7 @@ class SocEst(ctx: Context) {
         lastT = now
         if (v >= FULL_V) {
             if (fullSince == 0L) fullSince = now
-            else if (now - fullSince >= HOLD_MS) { ah = CAP; anchored = true }
+            else if (now - fullSince >= HOLD_MS) { if (!anchored || ah < CAP - 0.3) justFull = true; ah = CAP; anchored = true }
         } else fullSince = 0L
         if (now - lastSave >= 10000) {
             lastSave = now

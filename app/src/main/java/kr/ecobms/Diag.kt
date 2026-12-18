@@ -36,6 +36,7 @@ class Diag(ctx: Context) {
         set(x) { p.edit().putFloat("lim_idle", x.toFloat()).apply() }
 
     var state = CarState.OFF
+    var onEvent: ((String, Double, Double) -> Unit)? = null
         private set
     var testOn = false
         private set
@@ -292,6 +293,7 @@ class Diag(ctx: Context) {
         var line = "%s  %s  최저 %.2fV  최대 %.0fA".format(stamp(now), kind, startMinV, startMaxA)
         if (startMinCell > 0.0) line += "  셀 최저 %.3fV".format(startMinCell)
         addLine("starts", line, 30)
+        onEvent?.invoke(if (startFrom == CarState.ISG) "isg" else "start", startMinV, startMaxA)
         val e = p.edit()
         if (startMinV < p.getFloat("smv_$day", 99f)) e.putFloat("smv_$day", startMinV.toFloat())
         if (startMaxA < p.getFloat("sma_$day", 0f)) e.putFloat("sma_$day", startMaxA.toFloat())
