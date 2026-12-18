@@ -36,8 +36,8 @@ class Diag(ctx: Context) {
         set(x) { p.edit().putFloat("lim_idle", x.toFloat()).apply() }
 
     var state = CarState.OFF
-    var onEvent: ((String, Double, Double) -> Unit)? = null
         private set
+    var onEvent: ((String, Double, Double) -> Unit)? = null
     var testOn = false
         private set
 
