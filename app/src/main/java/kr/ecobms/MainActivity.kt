@@ -8,6 +8,7 @@ import android.bluetooth.le.*
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -225,12 +226,15 @@ class MainActivity : Activity() {
         if (!askedLoc && trip.enabled) { askedLoc = true; requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 2) }
     }
 
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); buildUi() }
+
     private fun buildUi() {
-        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C_BG); setPadding(0, dp(40), 0, 0) }
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C_BG); if (land) setPadding(dp(24), dp(10), dp(24), 0) else setPadding(0, dp(40), 0, 0) }
 
         // 머리글: 제목 + 오른쪽 로고 자리
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
-        val ttl = TextView(this).apply { text = "배터리 모니터"; setTextColor(C_TEXT); textSize = 22f; typeface = Typeface.DEFAULT_BOLD }
+        val ttl = TextView(this).apply { text = "배터리 모니터"; setTextColor(C_TEXT); textSize = if (land) 18f else 22f; typeface = Typeface.DEFAULT_BOLD }
         top.addView(ttl, LinearLayout.LayoutParams(0, -2, 1f))
         outer.addView(top)
 
@@ -248,7 +252,13 @@ class MainActivity : Activity() {
         conn.addView(connText, LinearLayout.LayoutParams(0, -2, 1f))
         conn.addView(setBtn, LinearLayout.LayoutParams(dp(72), dp(40)).apply { rightMargin = dp(8) })
         conn.addView(scanBtn, LinearLayout.LayoutParams(dp(72), dp(40)))
-        outer.addView(conn)
+        if (land) {
+            conn.removeAllViews()
+            connText.textSize = 12f
+            top.addView(connText, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+            top.addView(setBtn, LinearLayout.LayoutParams(dp(64), dp(34)).apply { rightMargin = dp(6) })
+            top.addView(scanBtn, LinearLayout.LayoutParams(dp(64), dp(34)))
+        } else outer.addView(conn)
 
         // 탭
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(16), dp(4)) }
@@ -256,11 +266,11 @@ class MainActivity : Activity() {
         tab2 = TextView(this).apply { text = "그래프"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(1) } }
         tab3 = TextView(this).apply { text = "진단"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(2) } }
         tab4 = TextView(this).apply { text = "테스트"; gravity = Gravity.CENTER; textSize = 13f; setOnClickListener { showPage(3) } }
-        tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
-        tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        tabs.addView(tab3, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        tabs.addView(tab4, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
-        outer.addView(tabs)
+        tabs.addView(tab1, LinearLayout.LayoutParams(0, dp(if (land) 30 else 40), 1f).apply { rightMargin = dp(4) })
+        tabs.addView(tab2, LinearLayout.LayoutParams(0, dp(if (land) 30 else 40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        tabs.addView(tab3, LinearLayout.LayoutParams(0, dp(if (land) 30 else 40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        tabs.addView(tab4, LinearLayout.LayoutParams(0, dp(if (land) 30 else 40), 1f).apply { leftMargin = dp(4) })
+        if (!land) outer.addView(tabs)
 
         alert = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER; visibility = View.GONE
@@ -339,6 +349,18 @@ class MainActivity : Activity() {
         tRaw = TextView(this).apply { setTextColor(C_MUTED); textSize = 10f; typeface = Typeface.MONOSPACE; setPadding(0, dp(10), 0, 0) }
         ci.addView(tRaw)
         a.addView(ci)
+        if (land) {
+            val kids = (0 until a.childCount).map { a.getChildAt(it) }
+            a.removeAllViews()
+            a.orientation = LinearLayout.HORIZONTAL
+            side.orientation = LinearLayout.VERTICAL
+            cc.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 0; rightMargin = 0; bottomMargin = dp(8) }
+            ct.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 0; leftMargin = 0 }
+            fun col(vararg vs: View) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; vs.forEach { addView(it) } }
+            a.addView(col(kids[0]), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+            a.addView(col(kids[1], kids[2], kids[3]), LinearLayout.LayoutParams(0, -2, 1.1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
+            a.addView(col(kids[4], kids[5], kids[6]), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        }
         pageA = scroll(a)
 
         // ---- 2쪽: 그래프 ----
@@ -493,6 +515,7 @@ class MainActivity : Activity() {
         frame.addView(pageC, FrameLayout.LayoutParams(-1, -1))
         frame.addView(pageD, FrameLayout.LayoutParams(-1, -1))
         outer.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (land) outer.addView(tabs)
         setContentView(outer)
         showPage(page)
         renderLog()
